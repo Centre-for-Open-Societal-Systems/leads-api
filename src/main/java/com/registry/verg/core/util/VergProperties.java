@@ -23,4 +23,7 @@ public class VergProperties {
     
         @Value("${elastic.required.field.leads.json.path}")
         private String elasticLeadsJsonPath;
+    
+        @Value("${elastic.required.field.grievance.json.path}")
+        private String elasticGrievanceJsonPath;
     }

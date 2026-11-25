@@ -11,3 +11,4 @@ stringData:
   ELASTICSEARCH_PASSWORD: "${es_password}"
   A2C_WEBHOOK_API_KEY: "${a2c_webhook_api_key}"
   A2C_WEBHOOK_API_SECRET: "${a2c_webhook_api_secret}"
+  GRIEVANCE_WEBHOOK_GATEWAY_KEY: "${grievance_webhook_gateway_key}"

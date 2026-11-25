@@ -161,6 +161,35 @@ variable "a2c_webhook_api_secret" {
   sensitive   = true
 }
 
+# ==================================
+# Grievance
+# ==================================
+
+variable "grievance_webhook_enabled" {
+  description = "Enable posting grievances to the grievance service webhook. Default false so test deployments never call another team's service."
+  type        = string
+  default     = "true"
+}
+
+variable "grievance_webhook_url" {
+  description = "Grievance service IVR webhook URL (only used when grievance_webhook_enabled = true)"
+  type        = string
+  default     = "https://grievance-service.development.oanstaging.com/v1/webhooks/ivr/grievances"
+}
+
+variable "grievance_webhook_gateway_key" {
+  description = "apikey header value for the grievance webhook gateway (APISIX)"
+  type        = string
+  sensitive   = true
+  default     = ""
+}
+
+variable "grievance_audio_bucket_name" {
+  description = "S3 bucket for grievance recordings. Empty = <project_prefix>-grievance-audio-<account_id>-<region>"
+  type        = string
+  default     = ""
+}
+
 # ===================================
 # Jenkins EC2
 # ===================================

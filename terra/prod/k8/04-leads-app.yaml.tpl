@@ -71,6 +71,11 @@ spec:
                 secretKeyRef:
                   name: leads-secrets
                   key: A2C_WEBHOOK_API_SECRET
+            - name: GRIEVANCE_WEBHOOK_GATEWAY_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: leads-secrets
+                  key: GRIEVANCE_WEBHOOK_GATEWAY_KEY
           resources:
             requests:
               memory: "512Mi"

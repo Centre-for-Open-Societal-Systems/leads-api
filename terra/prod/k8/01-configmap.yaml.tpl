@@ -25,3 +25,13 @@ data:
   # Webhook Settings
   A2C_WEBHOOK_INITIATE_URL: "${a2c_webhook_url}"
   LEADS_WEBHOOK_ENABLED: "${a2c_webhook_enabled}"
+
+  # Grievance webhook — overrides grievance.webhook.* in application.properties.
+  # Keep enabled=false unless you want to post to the URL below.
+  GRIEVANCE_WEBHOOK_ENABLED: "${grievance_webhook_enabled}"
+  GRIEVANCE_WEBHOOK_URL: "${grievance_webhook_url}"
+
+  # Grievance audio storage (S3). Credentials come from the EKS node IAM role
+  # (sunbird.storage.auth-type=IAM -> AWS default credentials chain).
+  SUNBIRD_STORAGE_REGION: "${grievance_audio_region}"
+  SUNBIRD_STORAGE_CONTAINER: "${grievance_audio_bucket}"

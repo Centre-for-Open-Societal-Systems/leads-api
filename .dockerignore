@@ -5,3 +5,5 @@ target/
 .mvn/wrapper/maven-wrapper.jar
 *.log
 logs/
+.env
+.env.*

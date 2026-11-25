@@ -51,3 +51,13 @@ a2c_webhook_url        = "<your_webhook_url>"
 a2c_webhook_enabled    = "true"
 a2c_webhook_api_key    = "<your_webhook_api_key>"
 a2c_webhook_api_secret = "<your_webhook_api_secret>"
+
+# ──────────────────────────────────
+# Grievance
+# ──────────────────────────────────
+# Leave disabled for your own testing so nothing is posted to another team's service.
+grievance_webhook_enabled     = "false"
+grievance_webhook_url         = "https://grievance-service.development.oanstaging.com/v1/webhooks/ivr/grievances"
+grievance_webhook_gateway_key = ""
+# Empty = leads-grievance-audio-<account_id>-<region>
+grievance_audio_bucket_name   = ""

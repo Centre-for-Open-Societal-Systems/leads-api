@@ -49,6 +49,7 @@ logs/
 ### Environment ###
 .env
 .env.*
+!.env.example
 __pycache__/
 
 ### Test Output ###
