@@ -8,15 +8,27 @@
 //  honoured too, so the same file still works if ever run as a multibranch job.
 //
 //  Per env (DEPLOY_ENV):
-//    staging -> build + push to ECR (oan/leads-api, ap-south-1) + ci/update-kustomize.sh
+//    staging -> build + push to ECR (oan/leads-api, ap-south-1) + ci/update-kustomize-ati.sh
 //               (GitOps: bump the oan-kustomize `staging` overlay; ArgoCD on node 41 syncs)
 //    other   -> build + push to the LEGACY ECR (leads-a2c, us-west-2) — previous behaviour,
 //               no deploy step.
+//  develop (formerly dev) branch -> leads namespace ONLY, whatever DEPLOY_ENV says: build + push to ap-south-1
+//    eoan/leads-api/leads-api:0.1.0-develop.<build>, then Helm-install helm/leads-api (leads-api +
+//    telephony unless TELEPHONY is unticked) into namespace `leads` (leads node 10.0.1.131). No
+//    staging ECR push, no oan-kustomize/ArgoCD change, no legacy push.
+//  staging branch -> as staging above, then the same Helm install (leads-api + leads-gateway, no
+//    telephony) on the QA cluster qa.oanstaging.com, namespace leads, with oan-qa-kubeconfig and
+//    helm/environments/staging/*: the a2c staging layout. The ArgoCD/oan-kustomize bump is unchanged.
+//  Other branches with DEPLOY_LEADS_NS=true: the env's push/GitOps above, then the same install;
+//    a legacy us-west-2 image is copied to eoan/leads-api/leads-api (same digest). Digests on this
+//    agent (ci/resolve-leads-images.sh), Helm on oan-ci-deploy (ci/deploy-leads-helm.sh), then the
+//    public route as release leads-gateway (ci/deploy-leads-gateway.sh, chart apisix/k8s).
 //
-//  Tags:  <env>-<build>   immutable, pinned by oan-kustomize
+//  Tags:  <env>-<build>   immutable, pinned by oan-kustomize (staging uses a `staging-ati-`
+//                         prefix -> staging-ati-<build>, uniform with the other repos)
 //         <env>-latest    moving alias (convenience)
 //
-//  Agent needs: docker(+buildx), aws cli v2, git, kustomize.
+//  Agent needs: docker(+buildx), aws cli v2, git, curl (kustomize auto-fetched by the CI script).
 //  Credentials: AWS_ACCOUNT_ID (string), aws-credentials (legacy path), oan-deployer
 //               (GitHub App, contents:write on oan-kustomize). Staging ECR push uses the
 //               agent's ambient AWS identity (must have ECR push on oan/*).
@@ -27,6 +39,24 @@ pipeline {
   parameters {
     string(name: 'DEPLOY_ENV', defaultValue: 'staging',
            description: 'Target env: staging (oan ECR + GitOps) or dev/main (legacy ECR, no deploy)')
+    // Helm install of helm/leads-api (leads-api + telephony) into namespace `leads`: always on
+    // builds of the `dev` branch; other branches only with this ticked.
+    // The existing push / GitOps stages run first and are never changed by it.
+    booleanParam(name: 'DEPLOY_LEADS_NS', defaultValue: false,
+           description: 'Install helm/leads-api (leads-api + telephony) into namespace leads. Always on for the dev branch; tick it to deploy from another branch')
+    booleanParam(name: 'TELEPHONY', defaultValue: true,
+           description: 'Install telephony in the same release, in namespace leads (never a separate namespace)')
+    string(name: 'TELEPHONY_TAG', defaultValue: '',
+           description: 'Telephony image tag in ap-south-1 eoan/leads-api/* (e.g. 0.1.0-develop.24); empty = the build pinned in the chart')
+    // Telephony-Service pushes every build to ap-south-1 eoan/leads-api/* itself, so the images
+    // are normally read there with this agent's AWS identity and no extra credential. Name an
+    // AWS credential here only to copy an image that is still missing from ap-northeast-1.
+    string(name: 'TELEPHONY_AWS_CRED', defaultValue: '',
+           description: 'Optional Jenkins AWS credential (e.g. aws-credentials) for copying a telephony image missing from ap-south-1 out of ap-northeast-1; empty = this agent\'s identity, ap-south-1 only')
+    string(name: 'LEADS_KUBECONFIG_CRED', defaultValue: 'oan-dev-kubeconfig',
+           description: 'Jenkins secret-file credential: oan_dev deployer kubeconfig (jenkins-a2c-deployer, admin in leads via oan-helm environments/dev/values/oan-cluster-access.yaml)')
+    string(name: 'LEADS_VALUES_CRED', defaultValue: '',
+           description: 'Optional Jenkins secret-file credential overriding helm/environments/dev/leads-api.yaml (e.g. real Elasticsearch host/credentials, telephony; template helm/leads-api/ci/deploy-values.example.yaml). Empty or missing = Git dev values; the DB password is read from frappe-common/oan-frappe-common-db')
   }
 
   options {
@@ -42,22 +72,56 @@ pipeline {
         script {
           // Effective env: the DEPLOY_ENV parameter (how these standalone jobs are wired),
           // falling back to BRANCH_NAME for a multibranch job, else 'dev'.
-          def envName = (params.DEPLOY_ENV?.trim()) ?: (env.BRANCH_NAME?.trim()) ?: 'dev'
+          // The dev branch goes to the leads namespace ONLY: never the staging ECR/GitOps, whatever
+          // DEPLOY_ENV says (its default is 'staging', which a multibranch dev job would inherit).
+          // The branch was renamed dev -> develop; accept both so the leads install keeps working.
+          env.LEADS_ONLY = (['develop', 'dev'].contains(env.BRANCH_NAME)) ? 'true' : 'false'
+          def envName = (env.LEADS_ONLY == 'true') ? 'dev'
+                      : ((params.DEPLOY_ENV?.trim()) ?: (env.BRANCH_NAME?.trim()) ?: 'dev')
           env.DEPLOY_TARGET = envName
           env.IS_STAGING = (envName == 'staging') ? 'true' : 'false'
+          // The staging branch also installs the chart on the QA cluster. Multibranch jobs set
+          // BRANCH_NAME; the standalone "Pipeline from SCM" job only has GIT_BRANCH (origin/staging).
+          def branch = (env.BRANCH_NAME?.trim()) ?: ((env.GIT_BRANCH ?: '').replaceFirst('^origin/', ''))
+          env.STAGING_QA = (env.IS_STAGING == 'true' && branch == 'staging') ? 'true' : 'false'
+          env.LEADS_ENV  = (env.STAGING_QA == 'true') ? 'staging' : 'dev'
+          env.LEADS_KUBECONFIG = (env.STAGING_QA == 'true') ? 'oan-qa-kubeconfig' : params.LEADS_KUBECONFIG_CRED
+          // No telephony on QA: Pod Security baseline in leads there refuses FreeSWITCH's
+          // hostNetwork, and the SIP trunk points at the dev node (helm/environments/staging/leads-api.yaml).
+          env.TELEPHONY_ON = (env.STAGING_QA == 'true') ? 'false' : (params.TELEPHONY ? 'true' : 'false')
+          // leads namespace install: automatic for the develop branch (pushes and merges included;
+          // pull-request builds are PR-<n>, never develop), on request for any other branch.
+          env.DEPLOY_LEADS = (env.LEADS_ONLY == 'true' || env.STAGING_QA == 'true' || params.DEPLOY_LEADS_NS) ? 'true' : 'false'
 
-          // staging -> the cluster's ECR (ap-south-1, oan/*). Everything else keeps the
-          // legacy target so existing dev/main builds are unchanged.
-          if (env.IS_STAGING == 'true') {
-            env.AWS_REGION = 'ap-south-1'
-            env.ECR_REPO   = 'oan/leads-api'
+          if (env.LEADS_ONLY == 'true') {
+            // dev -> straight to the leads install's registry, ap-south-1 eoan/leads-api/leads-api
+            // (immutable repo: one tag, no moving alias), the OAN naming standard.
+            env.AWS_REGION    = 'ap-south-1'
+            env.ECR_REPO      = 'eoan/leads-api/leads-api'
+            // The short commit keeps the tag unique when the job's build numbers restart (the dev ->
+            // develop rename made a new job from #1 while 0.1.0-develop.3..15 already exist).
+            def sha = env.GIT_COMMIT ?: ''
+            sha = (sha.length() >= 7) ? sha.substring(0, 7) : sha
+            env.IMMUTABLE_TAG = sha ? "0.1.0-develop.${env.BUILD_NUMBER}-${sha}" : "0.1.0-develop.${env.BUILD_NUMBER}"
+            env.MOVING_TAG    = ''
           } else {
-            env.AWS_REGION = 'us-west-2'
-            env.ECR_REPO   = 'leads-a2c'
+            // staging -> the cluster's ECR (ap-south-1, oan/*). Everything else keeps the
+            // legacy target so existing main builds are unchanged.
+            if (env.IS_STAGING == 'true') {
+              env.AWS_REGION = 'ap-south-1'
+              env.ECR_REPO   = 'oan/leads-api'
+            } else {
+              env.AWS_REGION = 'us-west-2'
+              env.ECR_REPO   = 'leads-a2c'
+            }
+            // staging (the ATI/GitOps path) publishes under a `staging-ati-` prefix so the
+            // immutable tag reads staging-ati-<build>, uniform with the other repos. Non-staging
+            // (legacy main) keeps its <env>- tag.
+            def tagPrefix     = (envName == 'staging') ? 'staging-ati' : envName
+            env.IMMUTABLE_TAG = "${tagPrefix}-${env.BUILD_NUMBER}"
+            env.MOVING_TAG    = "${tagPrefix}-latest"
           }
-          env.IMMUTABLE_TAG = "${envName}-${env.BUILD_NUMBER}"
-          env.MOVING_TAG    = "${envName}-latest"
-          echo "env=${envName} staging=${env.IS_STAGING} region=${env.AWS_REGION} repo=${env.ECR_REPO} tag=${env.IMMUTABLE_TAG}"
+          echo "env=${envName} leads-only=${env.LEADS_ONLY} staging=${env.IS_STAGING} region=${env.AWS_REGION} repo=${env.ECR_REPO} tag=${env.IMMUTABLE_TAG} leads-ns=${env.DEPLOY_LEADS} leads-env=${env.LEADS_ENV} telephony=${env.TELEPHONY_ON}"
         }
       }
     }
@@ -95,8 +159,39 @@ pipeline {
     // image into the local store, so it IS removed afterwards (docker rmi). AWS_ACCOUNT_ID
     // only builds the registry URL (same account as staging); the push auth comes from the
     // aws-credentials binding.
+    // dev branch -> ap-south-1 eoan/leads-api/leads-api only (agent identity, as for staging).
+    // The repository is created with the eoan settings if missing, as resolve-leads-images.sh does.
+    stage('Build & Push (dev → eoan ECR, leads only)') {
+      when { expression { env.LEADS_ONLY == 'true' } }
+      steps {
+        withCredentials([string(credentialsId: 'AWS_ACCOUNT_ID', variable: 'AWS_ACCOUNT_ID')]) {
+          sh '''#!/usr/bin/env bash
+            set -euo pipefail
+            REGISTRY="${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com"
+            IMAGE_URI="${REGISTRY}/${ECR_REPO}"
+
+            aws ecr describe-repositories --region "${AWS_REGION}" --repository-names "${ECR_REPO}" >/dev/null 2>&1 \
+              || aws ecr create-repository --region "${AWS_REGION}" --repository-name "${ECR_REPO}" \
+                   --image-tag-mutability IMMUTABLE \
+                   --image-scanning-configuration scanOnPush=true \
+                   --encryption-configuration encryptionType=AES256 \
+                   --tags Key=owner,Value=leads-api Key=naming,Value=eoan-standard >/dev/null
+
+            aws ecr get-login-password --region "${AWS_REGION}" \
+              | docker login --username AWS --password-stdin "${REGISTRY}"
+
+            DOCKER_BUILDKIT=1 docker buildx build \
+              --tag "${IMAGE_URI}:${IMMUTABLE_TAG}" \
+              --file Dockerfile \
+              --push .
+            echo "Pushed ${IMAGE_URI}:${IMMUTABLE_TAG}"
+          '''
+        }
+      }
+    }
+
     stage('Build & Push (legacy → leads-a2c)') {
-      when { expression { env.IS_STAGING != 'true' } }
+      when { expression { env.IS_STAGING != 'true' && env.LEADS_ONLY != 'true' } }
       steps {
         withCredentials([
           string(credentialsId: 'AWS_ACCOUNT_ID', variable: 'AWS_ACCOUNT_ID'),
@@ -124,7 +219,7 @@ pipeline {
     // staging -> GitOps: bump the oan-kustomize `staging` overlay to the new image.
     // Auth is the `oan-deployer` GitHub App (contents:write on oan-kustomize only);
     // gitUsernamePassword mints a short-lived installation token. All kustomize logic
-    // lives in ci/update-kustomize.sh.
+    // lives in ci/update-kustomize-ati.sh.
     stage('staging → GitOps (ArgoCD@41)') {
       when { expression { env.IS_STAGING == 'true' } }
       steps {
@@ -134,17 +229,112 @@ pipeline {
         ]) {
           sh '''#!/usr/bin/env bash
             set -euo pipefail
-            chmod +x ci/update-kustomize.sh
+            chmod +x ci/update-kustomize-ati.sh
             # args: <overlay> <kustomize image match-name> <new image ref>
-            ci/update-kustomize.sh staging leads-api \
+            ci/update-kustomize-ati.sh staging leads-api \
               "${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com/${ECR_REPO}:${IMMUTABLE_TAG}"
           '''
+        }
+      }
+    }
+
+    // dev branch builds, or DEPLOY_LEADS_NS: install the image this build pushed, plus telephony, with
+    // the helm/leads-api chart into namespace `leads`. Runs after the existing push/GitOps
+    // stages and never changes them. A failure marks the build UNSTABLE, not green.
+    // Two steps, as in the registries (oan-helm docs/release/environments.md §4):
+    //   1. on this build agent (AWS identity): pin every image by digest;
+    //   2. on the oan-ci-deploy agent (reaches the clusters): helm upgrade with the
+    //      oan-dev-kubeconfig (admin in leads). Secrets come from LEADS_VALUES_CRED, never Git.
+    stage('Resolve images (leads namespace)') {
+      when { expression { env.DEPLOY_LEADS == 'true' } }
+      steps {
+        catchError(buildResult: 'UNSTABLE', stageResult: 'FAILURE') {
+          script {
+            def creds = [string(credentialsId: 'AWS_ACCOUNT_ID', variable: 'AWS_ACCOUNT_ID')]
+            // leads-api is read (and, from the legacy us-west-2 push, copied to ap-south-1
+            // eoan/leads-api/leads-api, same digest) with the identity that pushed it: the legacy
+            // push authenticates with aws-credentials; staging uses the agent's identity.
+            if (env.IS_STAGING != 'true' && env.LEADS_ONLY != 'true') {
+              creds <<[$class: 'AmazonWebServicesCredentialsBinding', credentialsId: 'aws-credentials']
+            }
+            // Telephony images are read in ap-south-1 eoan/leads-api/* (pushed there by
+            // Telephony-Service) with the identity in use above. Only when TELEPHONY_AWS_CRED names
+            // a credential is it bound, under its own names, to copy a missing image from
+            // ap-northeast-1. Missing telephony images are copied, never rebuilt.
+            def telCred = params.TELEPHONY_AWS_CRED?.trim()
+            if (env.TELEPHONY_ON == 'true' && telCred) {
+              creds << [$class: 'AmazonWebServicesCredentialsBinding', credentialsId: telCred,
+                        accessKeyVariable: 'TEL_AWS_ACCESS_KEY_ID', secretKeyVariable: 'TEL_AWS_SECRET_ACCESS_KEY']
+            }
+            withCredentials(creds) {
+              withEnv(["TELEPHONY=${env.TELEPHONY_ON}",
+                       "TELEPHONY_TAG=${params.TELEPHONY_TAG?.trim() ?: ''}"]) {
+                sh '''#!/usr/bin/env bash
+                  set -euo pipefail
+                  bash ci/resolve-leads-images.sh leads-images.args
+                '''
+              }
+            }
+            stash name: 'leads-images', includes: 'leads-images.args'
+            env.LEADS_IMAGES_RESOLVED = 'true'
+          }
+        }
+      }
+    }
+
+    stage('Deploy (Helm → leads namespace)') {
+      when {
+        beforeAgent true   // decide first; do not take the deploy agent for a skipped stage
+        expression { env.DEPLOY_LEADS == 'true' && env.LEADS_IMAGES_RESOLVED == 'true' }
+      }
+      agent { label 'oan-ci-deploy' }
+      steps {
+        catchError(buildResult: 'UNSTABLE', stageResult: 'FAILURE') {
+          unstash 'leads-images'
+          script {
+            def creds = [file(credentialsId: env.LEADS_KUBECONFIG, variable: 'KUBECONFIG')]
+            // Optional overrides file. The dev values in Git plus the database's own Secret
+            // (read by the chart at install time) are enough on their own, so a missing
+            // credential is skipped, not an error.
+            // The overrides file is a dev one: never layered over the staging values.
+            def valuesCred = (env.LEADS_ENV == 'dev') ? params.LEADS_VALUES_CRED?.trim() : ''
+            if (valuesCred) {
+              try {
+                withCredentials([file(credentialsId: valuesCred, variable: 'PROBE')]) { }
+                creds << file(credentialsId: valuesCred, variable: 'LEADS_VALUES_FILE')
+                echo "values: Git dev values + credential ${valuesCred}"
+              } catch (err) {
+                echo "values: credential ${valuesCred} not found; using the Git dev values and the database Secret only"
+              }
+            }
+            withCredentials(creds) {
+              sh '''#!/usr/bin/env bash
+                set -euo pipefail
+                bash ci/deploy-leads-helm.sh leads-images.args
+              '''
+            }
+          }
+        }
+        // The public route (POST /leads/v1/initiate only) as release leads-gateway, like a2c-gateway.
+        // Its own catchError: a gateway failure marks the build UNSTABLE but never undoes the app deploy.
+        catchError(buildResult: 'UNSTABLE', stageResult: 'FAILURE') {
+          withCredentials([file(credentialsId: env.LEADS_KUBECONFIG, variable: 'KUBECONFIG')]) {
+            sh '''#!/usr/bin/env bash
+              set -euo pipefail
+              bash ci/deploy-leads-gateway.sh
+            '''
+          }
         }
       }
     }
   }
 
   post {
+    // Bound the BuildKit cache so the shared agent's disk can't fill over many builds.
+    // The staging path uses `buildx --push` (nothing lands in `docker images` to rmi), but
+    // the build CACHE still accumulates in the separate BuildKit store. --max-used-space
+    // caps it at ~20GB (buildx v0.34+). Scoped to the build cache only.
+    always  { sh 'docker buildx prune -f --max-used-space=20GB 2>/dev/null || true' }
     success { echo "OK  ${env.DEPLOY_TARGET} #${env.BUILD_NUMBER} -> ${env.IMMUTABLE_TAG}" }
     failure { echo "FAIL ${env.DEPLOY_TARGET} #${env.BUILD_NUMBER}" }
   }
