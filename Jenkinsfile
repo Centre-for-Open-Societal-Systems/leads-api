@@ -272,7 +272,9 @@ pipeline {
                         accessKeyVariable: 'TEL_AWS_ACCESS_KEY_ID', secretKeyVariable: 'TEL_AWS_SECRET_ACCESS_KEY']
             }
             withCredentials(creds) {
-              withEnv(["TELEPHONY=${env.TELEPHONY_ON}",
+              // staging → QA runs the image develop built (promoted, not rebuilt), as a2c does.
+              withEnv(["PROMOTE_DEVELOP=${env.STAGING_QA}",
+                       "TELEPHONY=${env.TELEPHONY_ON}",
                        "TELEPHONY_TAG=${params.TELEPHONY_TAG?.trim() ?: ''}"]) {
                 sh '''#!/usr/bin/env bash
                   set -euo pipefail

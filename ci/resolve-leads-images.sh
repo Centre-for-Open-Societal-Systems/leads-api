@@ -6,7 +6,10 @@
 #  deploy agent, which needs no AWS access. Called by the Jenkinsfile stage
 #  'Resolve images (leads namespace)'.
 #
-#  leads-api:  the image this build just pushed, $ECR_REPO:$IMMUTABLE_TAG in $AWS_REGION.
+#  leads-api:  PROMOTE_DEVELOP=true (staging → QA): the develop image of this source tree,
+#              re-tagged eoan/leads-api/leads-api:<LEADS_VERSION>-staging.<BUILD_NUMBER> (same
+#              digest, nothing rebuilt), as a2c and grievance promote. Otherwise:
+#              the image this build just pushed, $ECR_REPO:$IMMUTABLE_TAG in $AWS_REGION.
 #              Already in ap-south-1 (staging, oan/leads-api): used as it is. Otherwise (the
 #              legacy dev/main push to leads-a2c, us-west-2, left unchanged) it is copied to
 #              ap-south-1 eoan/leads-api/leads-api:<LEADS_VERSION>-<branch>.<BUILD_NUMBER>
@@ -96,8 +99,44 @@ ensure_image() {
   echo "$d"
 }
 
-# --- leads-api: pushed by this build (identity that pushed it) ---
-if [ "$AWS_REGION" = "$DST_REGION" ]; then
+# --- leads-api ---
+# PROMOTE_DEVELOP=true (staging → QA, as a2c and grievance): the image develop built from this
+# same source tree, tagged <LEADS_VERSION>-staging.<BUILD_NUMBER> in the same repository. Nothing
+# is rebuilt: dev and staging run the same image (same digest). The develop build is found by its
+# tag <ver>-develop.<N>-<sha7>, whose commit must have the tree of HEAD; the newest such build wins.
+# None (develop has not built this tree yet): fails, so promote only after the develop build.
+promote_develop() {
+  local repo="$DST_PREFIX/leads-api" head_tree tag sha n best="" best_n=-1 stag digest manifest mtype
+  head_tree=$(git rev-parse 'HEAD^{tree}')
+  while read -r tag; do
+    [[ "$tag" =~ ^${LEADS_VERSION//./\\.}-develop\.([0-9]+)-([0-9a-f]{7,})$ ]] || continue
+    n=${BASH_REMATCH[1]}; sha=${BASH_REMATCH[2]}
+    [ "$(git rev-parse -q --verify "${sha}^{tree}" 2>/dev/null || true)" = "$head_tree" ] || continue
+    if [ "$n" -gt "$best_n" ]; then best_n=$n; best=$tag; fi
+  done < <(aws ecr list-images --region "$DST_REGION" --repository-name "$repo" \
+             --filter tagStatus=TAGGED --query 'imageIds[].imageTag' --output text | tr '\t' '\n')
+  [ -n "$best" ] || { echo "no develop image of tree ${head_tree} in ${repo}: promote after the develop build of this commit has pushed" >&2; return 1; }
+
+  stag="${LEADS_VERSION}-staging.${BUILD_NUMBER:?}"
+  digest=$(digest_of "$DST_REGION" "$repo" "$best")
+  if [ -z "$(digest_of "$DST_REGION" "$repo" "$stag")" ]; then
+    # Same manifest under a second tag: registry side, no docker, same digest.
+    manifest=$(aws ecr batch-get-image --region "$DST_REGION" --repository-name "$repo" \
+                 --image-ids imageTag="$best" --query 'images[0].imageManifest' --output text)
+    mtype=$(aws ecr batch-get-image --region "$DST_REGION" --repository-name "$repo" \
+              --image-ids imageTag="$best" --query 'images[0].imageManifestMediaType' --output text)
+    aws ecr put-image --region "$DST_REGION" --repository-name "$repo" --image-tag "$stag" \
+      --image-manifest "$manifest" --image-manifest-media-type "$mtype" >/dev/null
+  fi
+  [ "$(digest_of "$DST_REGION" "$repo" "$stag")" = "$digest" ] \
+    || { echo "promoted $repo:$stag does not have the digest of $best ($digest)" >&2; return 1; }
+  echo "promoted ${repo}:${best} -> ${stag} (${digest})" >&2
+  LEADS_REPO=$repo LEADS_TAG=$stag LEADS_DIGEST=$digest
+}
+
+if [ "${PROMOTE_DEVELOP:-false}" = "true" ]; then
+  promote_develop
+elif [ "$AWS_REGION" = "$DST_REGION" ]; then
   LEADS_REPO=$ECR_REPO
   LEADS_TAG=$IMMUTABLE_TAG
   LEADS_DIGEST=$(digest_of "$AWS_REGION" "$ECR_REPO" "$IMMUTABLE_TAG")
