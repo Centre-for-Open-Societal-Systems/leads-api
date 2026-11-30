@@ -7,6 +7,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
 
 @RestControllerAdvice
 @Slf4j
@@ -38,6 +39,15 @@ public class RestExceptionHandling {
                 log.error(CustomException.getMessage());
             }
 
+            return new ResponseEntity<>(errorResponse, status);
+        }
+        if (ex instanceof MaxUploadSizeExceededException) {
+            status = HttpStatus.PAYLOAD_TOO_LARGE;
+            errorResponse = ErrorResponse.builder()
+                    .code("ERROR")
+                    .message("Uploaded file is too large")
+                    .httpStatusCode(status.value())
+                    .build();
             return new ResponseEntity<>(errorResponse, status);
         }
         errorResponse = ErrorResponse.builder()

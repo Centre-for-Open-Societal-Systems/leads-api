@@ -1,0 +1,453 @@
+{
+  "info": {
+    "name": "Leads API Manager",
+    "description": "Postman collection for Verg Leads API Manager endpoints.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "Leads",
+      "item": [
+        {
+          "name": "Create Lead",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"field\": \"value\" \n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/leads/v1/create",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "leads",
+                "v1",
+                "create"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Search Leads",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"page\": 0,\n  \"size\": 10\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/leads/v1/search",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "leads",
+                "v1",
+                "search"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Read Lead",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/leads/v1/read/123",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "leads",
+                "v1",
+                "read",
+                "123"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Initiate Lead",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"field\": \"value\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/leads/v1/initiate",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "leads",
+                "v1",
+                "initiate"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Qualify Lead",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"leads_id\": \"123\",\n  \"status\": \"QUALIFIED\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/leads/v1/qualify",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "leads",
+                "v1",
+                "qualify"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Process Lead",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"leads_id\": \"123\",\n  \"status\": \"PROCESSED\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/leads/v1/process",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "leads",
+                "v1",
+                "process"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Grievance",
+      "description": "Grievance endpoints. Run the create requests first: each saves the new id in the `grievance_id` collection variable, which Read and Delete use. A create sends the fields (and the recording, if attached) to the grievance service webhook when grievance.webhook.enabled=true.",
+      "item": [
+        {
+          "name": "Create Grievance (JSON)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200', () => pm.response.to.have.status(200));",
+                  "const d = pm.response.json();",
+                  "pm.test('Has a grievance id', () => pm.expect(d.result.grievanceId).to.be.a('string').and.not.empty);",
+                  "pm.collectionVariables.set('grievance_id', d.result.grievanceId);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"phone_number\": \"912345678\",\n  \"country_code\": \"+251\",\n  \"description\": \"My maize crop was damaged and the input dealer has not replaced the seed.\",\n  \"timestamp\": \"2026-11-09T09:30:00+03:00\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/grievance/v1/create",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "grievance",
+                "v1",
+                "create"
+              ]
+            },
+            "description": "Creates a grievance without a recording. `phone_number` and `country_code` are required; `description` and `timestamp` are optional."
+          }
+        },
+        {
+          "name": "Create Grievance with audio (multipart)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200', () => pm.response.to.have.status(200));",
+                  "const d = pm.response.json();",
+                  "pm.test('Has a grievance id', () => pm.expect(d.result.grievanceId).to.be.a('string').and.not.empty);",
+                  "pm.test('Recording stored', () => {",
+                  "    pm.expect(d.result.audio_url).to.be.a('string').and.not.empty;",
+                  "    pm.expect(d.result.audio_object_key).to.be.a('string').and.not.empty;",
+                  "    pm.expect(d.result.audio_size).to.be.above(0);",
+                  "});",
+                  "pm.collectionVariables.set('grievance_id', d.result.grievanceId);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "phone_number",
+                  "value": "912345678",
+                  "type": "text"
+                },
+                {
+                  "key": "country_code",
+                  "value": "+251",
+                  "type": "text"
+                },
+                {
+                  "key": "description",
+                  "value": "My maize crop was damaged and the input dealer has not replaced the seed.",
+                  "type": "text"
+                },
+                {
+                  "key": "timestamp",
+                  "value": "2026-11-09T09:30:00+03:00",
+                  "type": "text"
+                },
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": [],
+                  "description": "Pick an .mp3 or .wav (up to 10 MB) before sending"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{base_url}}/grievance/v1/create",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "grievance",
+                "v1",
+                "create"
+              ]
+            },
+            "description": "Same create with the call recording attached. Select a file on the `file` row first. The file is stored in the configured bucket under grievance-audio/<grievanceId>/ and recorded on the grievance as `audio_file_name`, `audio_content_type`, `audio_size`, `audio_object_key` and `audio_url`. A file that is not real MP3/WAV audio is refused with 400 and nothing is stored; one over 10 MB gets 413. Don't set Content-Type yourself: Postman adds the multipart boundary."
+          }
+        },
+        {
+          "name": "Read Grievance",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Returns the grievance', () => pm.expect(pm.response.json().result.result).to.be.an('object'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/grievance/v1/read/{{grievance_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "grievance",
+                "v1",
+                "read",
+                "{{grievance_id}}"
+              ]
+            },
+            "description": "Reads the grievance saved by the last create request."
+          }
+        },
+        {
+          "name": "Search Grievances",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"filterCriteriaMap\": {\n    \"phone_number\": \"912345678\"\n  },\n  \"pageNumber\": 0,\n  \"pageSize\": 10,\n  \"overrideCache\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/grievance/v1/search",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "grievance",
+                "v1",
+                "search"
+              ]
+            },
+            "description": "Searches grievances in Elasticsearch. `overrideCache: true` skips the cached Redis result."
+          }
+        },
+        {
+          "name": "Delete Grievance",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/grievance/v1/delete/{{grievance_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "grievance",
+                "v1",
+                "delete",
+                "{{grievance_id}}"
+              ]
+            },
+            "description": "Soft-deletes the grievance saved by the last create request (status DELETED, removed from search and cache). The stored recording is kept."
+          }
+        },
+        {
+          "name": "Create Grievance - missing phone number",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Refused with 400', () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"country_code\": \"+251\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/grievance/v1/create",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "grievance",
+                "v1",
+                "create"
+              ]
+            },
+            "description": "`phone_number` is required, so nothing is created."
+          }
+        }
+      ]
+    }
+  ],
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "",
+      "description": "Base URL of the leads-mgmt service (used by the Grievance requests)"
+    },
+    {
+      "key": "grievance_id",
+      "value": "",
+      "description": "Set by the Grievance create requests; used by Read and Delete"
+    }
+  ]
+}

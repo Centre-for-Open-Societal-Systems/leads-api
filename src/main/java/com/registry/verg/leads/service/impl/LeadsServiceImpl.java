@@ -90,9 +90,6 @@ public class LeadsServiceImpl implements LeadsService {
     @Value("${a2c.webhook.api-key}")
     private String a2cWebhookApiKey;
 
-    @Value("${a2c.webhook.api-secret}")
-    private String a2cWebhookApiSecret;
-
     @Override
     public CustomResponse createLeads(JsonNode leadsEntity) {
         log.info("LeadsServiceImpl::createLeads:entered the method: " + leadsEntity);
@@ -354,9 +351,8 @@ public class LeadsServiceImpl implements LeadsService {
             // Fire webhook asynchronously after all persistence is complete
             if (leadsWebhookEnabled) {
                 if (StringUtils.isNotEmpty(a2cwebhookInitiateUrl)){
-                    Map<String, Object> webhookPayload = new HashMap<>(map);
-                    webhookPayload.put("external_ref_id", primaryID);
-                    webhookService.sendToWebhookAsync(a2cwebhookInitiateUrl, webhookPayload, a2cWebhookHeaders());
+                    webhookService.sendToWebhookAsync(a2cwebhookInitiateUrl,
+                            a2cWebhookPayload(map, primaryID), a2cWebhookHeaders());
                 }
             }
 
@@ -423,9 +419,8 @@ public class LeadsServiceImpl implements LeadsService {
 
             // 7. Fire webhook asynchronously
             if (leadsWebhookEnabled && StringUtils.isNotEmpty(a2cwebhookInitiateUrl)) {
-                Map<String, Object> webhookPayload = new HashMap<>(map);
-                webhookPayload.put("external_ref_id", leadsId);
-                webhookService.sendToWebhookAsync(a2cwebhookInitiateUrl, webhookPayload, a2cWebhookHeaders());
+                webhookService.sendToWebhookAsync(a2cwebhookInitiateUrl,
+                        a2cWebhookPayload(map, leadsId), a2cWebhookHeaders());
             }
 
             return response;
@@ -624,9 +619,25 @@ public class LeadsServiceImpl implements LeadsService {
         response.setResponseCode(httpStatus);
     }
 
+    /** The gateway expects the key in the {@code apikey} header; it adds the service credential itself. */
     private Map<String, String> a2cWebhookHeaders() {
         Map<String, String> headers = new HashMap<>();
-        headers.put("Authorization", "token " + a2cWebhookApiKey + ":" + a2cWebhookApiSecret);
+        headers.put("apikey", a2cWebhookApiKey);
         return headers;
+    }
+
+    /**
+     * A2C lead payload: {@code phone_number} (required), {@code external_id} (our lead id) and
+     * {@code source} ("IVR" or "Missed Call", only when the lead carries one).
+     */
+    private Map<String, Object> a2cWebhookPayload(Map<String, Object> lead, String leadId) {
+        Map<String, Object> payload = new HashMap<>();
+        payload.put("phone_number", lead.get("phone_number"));
+        payload.put("external_id", leadId);
+        Object source = lead.get("source");
+        if (source != null && StringUtils.isNotEmpty(source.toString())) {
+            payload.put("source", source);
+        }
+        return payload;
     }
 }

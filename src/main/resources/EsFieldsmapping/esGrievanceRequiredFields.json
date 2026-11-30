@@ -1,0 +1,41 @@
+{
+    "grievanceId": {
+        "type": "keyword"
+    },
+    "phone_number": {
+        "type": "keyword"
+    },
+    "country_code": {
+        "type": "keyword"
+    },
+    "description": {
+        "type": "text"
+    },
+    "timestamp": {
+        "type": "date"
+    },
+    "audio_file_name": {
+        "type": "keyword"
+    },
+    "audio_content_type": {
+        "type": "keyword"
+    },
+    "audio_size": {
+        "type": "long"
+    },
+    "audio_object_key": {
+        "type": "keyword"
+    },
+    "audio_url": {
+        "type": "keyword"
+    },
+    "status": {
+        "type": "keyword"
+    },
+    "createdOn": {
+        "type": "date"
+    },
+    "updatedOn": {
+        "type": "date"
+    }
+}

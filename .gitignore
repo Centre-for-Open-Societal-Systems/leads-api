@@ -1,5 +1,5 @@
 HELP.md
-postman_collection.json
+#leads_api_postman_collection.json
 Leads_API_Documentation.md
 target/
 .mvn/wrapper/maven-wrapper.jar
@@ -49,6 +49,7 @@ logs/
 ### Environment ###
 .env
 .env.*
+!.env.example
 __pycache__/
 
 ### Test Output ###

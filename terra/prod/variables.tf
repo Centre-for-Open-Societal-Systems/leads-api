@@ -155,10 +155,45 @@ variable "a2c_webhook_api_key" {
   sensitive   = true
 }
 
-variable "a2c_webhook_api_secret" {
-  description = "API secret for the webhook"
+# ==================================
+# Grievance
+# ==================================
+
+variable "grievance_webhook_enabled" {
+  description = "Enable posting grievances to the grievance service webhook. Default false so test deployments never call another team's service."
+  type        = string
+  default     = "true"
+}
+
+variable "grievance_webhook_url" {
+  description = "Grievance service IVR webhook URL (only used when grievance_webhook_enabled = true)"
+  type        = string
+  default     = "https://grievance-service.development.oanstaging.com/v1/webhooks/ivr/grievances"
+}
+
+variable "grievance_webhook_gateway_key" {
+  description = "apikey header value for the grievance webhook gateway (APISIX)"
   type        = string
   sensitive   = true
+  default     = ""
+}
+
+variable "grievance_audio_access_key" {
+  description = "AWS access key ID (with S3 access to the grievance audio bucket) used by the app"
+  type        = string
+  sensitive   = true
+}
+
+variable "grievance_audio_secret_key" {
+  description = "AWS secret access key paired with grievance_audio_access_key"
+  type        = string
+  sensitive   = true
+}
+
+variable "grievance_audio_bucket_name" {
+  description = "S3 bucket for grievance recordings. Empty = <project_prefix>-grievance-audio-<account_id>-<region>"
+  type        = string
+  default     = ""
 }
 
 # ===================================
