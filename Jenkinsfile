@@ -16,8 +16,9 @@
 //    eoan/leads-api/leads-api:0.1.0-develop.<build>, then Helm-install helm/leads-api (leads-api +
 //    telephony unless TELEPHONY is unticked) into namespace `leads` (leads node 10.0.1.131). No
 //    staging ECR push, no oan-kustomize/ArgoCD change, no legacy push.
-//  staging branch -> as staging above, then the same Helm install (leads-api + leads-gateway, no
-//    telephony) on the QA cluster qa.oanstaging.com, namespace leads, with oan-qa-kubeconfig and
+//  staging branch -> as staging above, then the same Helm install (leads-api + leads-gateway, plus
+//    telephony unless TELEPHONY is unticked) on the QA cluster qa.oanstaging.com, namespace leads
+//    (QA node oan-qa-1, 10.0.1.82), with oan-qa-kubeconfig and
 //    helm/environments/staging/*: the a2c staging layout. The ArgoCD/oan-kustomize bump is unchanged.
 //  Other branches with DEPLOY_LEADS_NS=true: the env's push/GitOps above, then the same install;
 //    a legacy us-west-2 image is copied to eoan/leads-api/leads-api (same digest). Digests on this
@@ -86,9 +87,10 @@ pipeline {
           env.STAGING_QA = (env.IS_STAGING == 'true' && branch == 'staging') ? 'true' : 'false'
           env.LEADS_ENV  = (env.STAGING_QA == 'true') ? 'staging' : 'dev'
           env.LEADS_KUBECONFIG = (env.STAGING_QA == 'true') ? 'oan-qa-kubeconfig' : params.LEADS_KUBECONFIG_CRED
-          // No telephony on QA: Pod Security baseline in leads there refuses FreeSWITCH's
-          // hostNetwork, and the SIP trunk points at the dev node (helm/environments/staging/leads-api.yaml).
-          env.TELEPHONY_ON = (env.STAGING_QA == 'true') ? 'false' : (params.TELEPHONY ? 'true' : 'false')
+          // Telephony on dev and staging alike (TELEPHONY, default on). On QA, namespace leads is
+          // privileged for FreeSWITCH's hostNetwork (oan-helm QA namespace-guard) and staging has its
+          // own SIP trunk (helm/environments/staging/leads-api.yaml).
+          env.TELEPHONY_ON = params.TELEPHONY ? 'true' : 'false'
           // leads namespace install: automatic for the develop branch (pushes and merges included;
           // pull-request builds are PR-<n>, never develop), on request for any other branch.
           env.DEPLOY_LEADS = (env.LEADS_ONLY == 'true' || env.STAGING_QA == 'true' || params.DEPLOY_LEADS_NS) ? 'true' : 'false'
