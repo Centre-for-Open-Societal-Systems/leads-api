@@ -4,8 +4,9 @@
 # (ci/deploy-leads-helm.sh with LEADS_ENV=staging, kubeconfig oan-qa-kubeconfig =
 # jenkins-qa-deployer, oan-helm environments/qa/values/oan-cluster-access.yaml). No secrets here.
 #
-# Set at install, not here: image (oan/leads-api:staging-ati-<build>, the image this build
-# pushed, ci/resolve-leads-images.sh) and the telephony images (see below).
+# Set at install, not here: image (eoan/leads-api/leads-api:0.1.0-staging.<build>, the develop
+# image of this source tree promoted with the same digest, ci/resolve-leads-images.sh
+# PROMOTE_DEVELOP) and the telephony images (the tags pinned in the chart, as on dev).
 #
 # Needs on QA (cluster admin, oan-helm environments/qa/values): `leads` in frappe-common.allowFrom
 # (oan-namespace-guard.yaml), leads_db in appDatabases (oan-frappe-common.yaml) and its login Secret
