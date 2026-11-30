@@ -66,7 +66,11 @@ fi
 # (no cluster-scoped rights), but it can read pods in leads: a running pod on that IP carries the
 # node's name in spec.nodeName. Found: it overrides the nodeSelector of $ENV_VALUES. Not found
 # (no pod on that node yet): the nodeSelector of $ENV_VALUES is used as it is.
-FREESWITCH_NODE_IP="${FREESWITCH_NODE_IP:-10.0.1.131}"
+# dev: the leads node services-development; staging: the single QA node oan-qa-1 (services-qa).
+case "$LEADS_ENV" in
+  staging) FREESWITCH_NODE_IP="${FREESWITCH_NODE_IP:-10.0.1.82}" ;;
+  *)       FREESWITCH_NODE_IP="${FREESWITCH_NODE_IP:-10.0.1.131}" ;;
+esac
 if grep -qx 'telephony.enabled=true' "$args_file"; then
   node=""
   if command -v kubectl >/dev/null 2>&1; then
