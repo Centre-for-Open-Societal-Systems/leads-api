@@ -2,7 +2,9 @@
 # Grievance audio storage (S3)
 # ==================================
 # Recordings (.mp3 / .wav) are uploaded by the app through the Sunbird cloud storage
-# SDK (sunbird.storage.*). The app authenticates with the EKS node IAM role.
+# SDK (sunbird.storage.*). The app authenticates with an access key/secret you provide
+# (grievance_audio_access_key / grievance_audio_secret_key); that IAM user needs S3
+# access to this bucket.
 
 data "aws_caller_identity" "current" {}
 
@@ -38,30 +40,6 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "grievance_audio" 
       sse_algorithm = "AES256"
     }
   }
-}
-
-# Least privilege: only this bucket, only the object operations the app needs.
-resource "aws_iam_role_policy" "eks_node_grievance_audio" {
-  name = "${var.project_prefix}-grievance-audio-s3"
-  role = aws_iam_role.eks_node_role.id
-
-  policy = jsonencode({
-    Version = "2012-10-17"
-    Statement = [
-      {
-        Sid      = "ListBucket"
-        Effect   = "Allow"
-        Action   = ["s3:ListBucket", "s3:GetBucketLocation"]
-        Resource = aws_s3_bucket.grievance_audio.arn
-      },
-      {
-        Sid      = "ObjectReadWrite"
-        Effect   = "Allow"
-        Action   = ["s3:PutObject", "s3:GetObject", "s3:DeleteObject"]
-        Resource = "${aws_s3_bucket.grievance_audio.arn}/*"
-      }
-    ]
-  })
 }
 
 output "grievance_audio_bucket" {

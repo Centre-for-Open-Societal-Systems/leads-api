@@ -540,15 +540,6 @@ resource "aws_launch_template" "eks_node_lt" {
     }
   }
 
-  # Hop limit 2 lets pods reach the instance metadata service, so the app can use
-  # the node IAM role (S3 access for grievance recordings) via the default AWS
-  # credentials chain. NOTE: a new launch template version rolls the node group.
-  metadata_options {
-    http_endpoint               = "enabled"
-    http_tokens                 = "required"
-    http_put_response_hop_limit = 2
-  }
-
   tags = {
     Name = "LT: EKS Node ${var.project_prefix}"
   }
@@ -727,9 +718,10 @@ data "kubectl_file_documents" "secrets" {
     es_username            = var.es_username
     es_password            = var.es_password
     a2c_webhook_api_key    = var.a2c_webhook_api_key
-    a2c_webhook_api_secret = var.a2c_webhook_api_secret
 
     grievance_webhook_gateway_key = var.grievance_webhook_gateway_key
+    grievance_audio_access_key    = var.grievance_audio_access_key
+    grievance_audio_secret_key    = var.grievance_audio_secret_key
   })
 }
 
@@ -752,14 +744,19 @@ data "kubectl_file_documents" "configmap" {
     grievance_webhook_enabled = var.grievance_webhook_enabled
     grievance_webhook_url     = var.grievance_webhook_url
     grievance_audio_region    = var.aws_region
-    grievance_audio_bucket    = aws_s3_bucket.grievance_audio.bucket
+    # Use the local (known at plan time), not aws_s3_bucket.*.bucket: kubectl_file_documents
+    # derives for_each keys from the rendered content, which must be known during plan.
+    grievance_audio_bucket    = local.grievance_audio_bucket_name
   })
 }
 
 resource "kubectl_manifest" "configmap" {
-  for_each   = data.kubectl_file_documents.configmap.manifests
-  yaml_body  = each.value
-  depends_on = [aws_eks_node_group.leads_nodes]
+  for_each  = data.kubectl_file_documents.configmap.manifests
+  yaml_body = each.value
+  depends_on = [
+    aws_eks_node_group.leads_nodes,
+    aws_s3_bucket.grievance_audio
+  ]
 }
 
 # ----------------------------------

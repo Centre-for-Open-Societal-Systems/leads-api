@@ -66,16 +66,21 @@ spec:
                 secretKeyRef:
                   name: leads-secrets
                   key: A2C_WEBHOOK_API_KEY
-            - name: A2C_WEBHOOK_API_SECRET
-              valueFrom:
-                secretKeyRef:
-                  name: leads-secrets
-                  key: A2C_WEBHOOK_API_SECRET
             - name: GRIEVANCE_WEBHOOK_GATEWAY_KEY
               valueFrom:
                 secretKeyRef:
                   name: leads-secrets
                   key: GRIEVANCE_WEBHOOK_GATEWAY_KEY
+            - name: SUNBIRD_STORAGE_STORAGE_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: leads-secrets
+                  key: SUNBIRD_STORAGE_STORAGE_KEY
+            - name: SUNBIRD_STORAGE_STORAGE_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: leads-secrets
+                  key: SUNBIRD_STORAGE_STORAGE_SECRET
           resources:
             requests:
               memory: "512Mi"

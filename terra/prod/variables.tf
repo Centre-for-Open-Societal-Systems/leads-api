@@ -155,12 +155,6 @@ variable "a2c_webhook_api_key" {
   sensitive   = true
 }
 
-variable "a2c_webhook_api_secret" {
-  description = "API secret for the webhook"
-  type        = string
-  sensitive   = true
-}
-
 # ==================================
 # Grievance
 # ==================================
@@ -182,6 +176,18 @@ variable "grievance_webhook_gateway_key" {
   type        = string
   sensitive   = true
   default     = ""
+}
+
+variable "grievance_audio_access_key" {
+  description = "AWS access key ID (with S3 access to the grievance audio bucket) used by the app"
+  type        = string
+  sensitive   = true
+}
+
+variable "grievance_audio_secret_key" {
+  description = "AWS secret access key paired with grievance_audio_access_key"
+  type        = string
+  sensitive   = true
 }
 
 variable "grievance_audio_bucket_name" {

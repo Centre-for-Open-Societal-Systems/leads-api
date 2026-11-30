@@ -5,6 +5,9 @@
     "location": {
         "type": "keyword"
     },
+    "country_code": {
+        "type": "keyword"
+    },
     "phone_number": {
         "type": "keyword"
     },
