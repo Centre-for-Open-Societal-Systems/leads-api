@@ -5,7 +5,7 @@
 # jenkins-qa-deployer, oan-helm environments/qa/values/oan-cluster-access.yaml). No secrets here.
 #
 # Set at install, not here: image (oan/leads-api:staging-ati-<build>, the image this build
-# pushed, ci/resolve-leads-images.sh) and telephony.enabled (off on staging, see below).
+# pushed, ci/resolve-leads-images.sh) and the telephony images (see below).
 #
 # Needs on QA (cluster admin, oan-helm environments/qa/values): `leads` in frappe-common.allowFrom
 # (oan-namespace-guard.yaml), leads_db in appDatabases (oan-frappe-common.yaml) and its login Secret
@@ -39,14 +39,50 @@ secrets:
 ecrPullSecret:
   enabled: false
 
-# Telephony stays off on staging (the Jenkinsfile installs it only from dev): FreeSWITCH needs
-# the node's network (hostNetwork), which Pod Security `baseline` of namespace leads on QA
-# refuses, and the SIP trunk (Twilio) points at the dev node. To turn it on later: leads
-# podSecurity privileged in oan-helm QA namespace-guard, the QA node's SG open to the trunk on
-# 5060 + RTP, a trunk origination URI to the QA IP, and a telephony block like the dev one here.
+# Telephony on staging, installed by the Jenkinsfile with TELEPHONY (default on). Needs on QA:
+# namespace leads podSecurity privileged (FreeSWITCH hostNetwork) and lead_db/lead_service in
+# appDatabases + its login Secret in readSecret.extraNames (oan-helm environments/qa/values); the
+# QA node's security group open to the trunk on 5060 + RTP; a staging-only SIP trunk (Twilio)
+# whose origination URI is sip:13.127.77.101:5060 (never the dev trunk: one trunk with both
+# addresses splits calls between dev and staging).
 telephony:
-  enabled: false
+  enabled: true
+  # The QA node pulls from ECR with its IAM role, as for leads-api above.
   imagePullSecrets: []
+  # Chart-owned Secret, no copy kept anywhere: DB_PASSWORD read at install time from the login
+  # Secret frappe-common made for lead_service, ESL_PASSWORD generated once and kept on upgrades.
+  secret:
+    create: true
+    values:
+      DB_USER: lead_service
+    dbPasswordFrom:
+      namespace: frappe-common
+      name: oan-frappe-common-db-app-lead-db
+      key: password
+    generateEslPassword: true
+  leadService:
+    # lead_db and its owner lead_service (LOGIN only) are created by frappe-common appDatabases.
+    dbUrl: jdbc:postgresql://oan-frappe-common-db-postgresql-subchart.frappe-common.svc.cluster.local:5432/lead_db
+  freeswitch:
+    # FreeSWITCH uses the node's network (SIP 5060 UDP/TCP, RTP UDP 16384-32768): QA has one node,
+    # oan-qa-1 (EC2 services-qa i-0bc504074887b2ad1, 10.0.1.82). ci/deploy-leads-helm.sh confirms
+    # the name from a running pod on 10.0.1.82 (FREESWITCH_NODE_IP for LEADS_ENV=staging).
+    nodeSelector:
+      kubernetes.io/hostname: oan-qa-1
+    # Public IP of that node, where the staging SIP trunk sends calls. Not an Elastic IP: if the
+    # node is stopped and started it changes, and this, the trunk and *.qa.oanstaging.com move too.
+    extIp: 13.127.77.101
+    # The SIP trunk's signalling ranges (Twilio Elastic SIP Trunking), the same list as dev.
+    # Calls from anywhere else are refused.
+    sipTrunkCidrs:
+    - 54.172.60.0/30
+    - 54.244.51.0/30
+    - 54.171.127.192/30
+    - 35.156.191.128/30
+    - 54.65.63.192/30
+    - 54.169.127.128/30
+    - 54.252.254.64/30
+    - 177.71.206.192/30
 
 # Small footprint on the shared QA node, like dev.
 replicaCount: 1
