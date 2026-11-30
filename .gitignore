@@ -110,3 +110,6 @@ tools/
 
 oan_grievance_ivr_collection.json
 oan_grievance_ivr_dev.postman_environment.json
+
+# ci/package_chart.py output
+built-chart/

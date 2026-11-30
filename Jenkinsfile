@@ -94,6 +94,9 @@ pipeline {
           // leads namespace install: automatic for the develop branch (pushes and merges included;
           // pull-request builds are PR-<n>, never develop), on request for any other branch.
           env.DEPLOY_LEADS = (env.LEADS_ONLY == 'true' || env.STAGING_QA == 'true' || params.DEPLOY_LEADS_NS) ? 'true' : 'false'
+          // oan-helm channel the chart is published to after a successful deploy (stage 'Publish chart'):
+          // develop -> repository/develop/, staging -> repository/staging/ (Rancher repo oan-staging).
+          env.CHART_CHANNEL = (env.LEADS_ONLY == 'true') ? 'develop' : ((env.STAGING_QA == 'true') ? 'staging' : '')
 
           if (env.LEADS_ONLY == 'true') {
             // dev -> straight to the leads install's registry, ap-south-1 eoan/leads-api/leads-api
@@ -315,6 +318,7 @@ pipeline {
                 bash ci/deploy-leads-helm.sh leads-images.args
               '''
             }
+            env.LEADS_DEPLOYED = 'true'   // only a chart that installed is published
           }
         }
         // The public route (POST /leads/v1/initiate only) as release leads-gateway, like a2c-gateway.
@@ -325,6 +329,31 @@ pipeline {
               set -euo pipefail
               bash ci/deploy-leads-gateway.sh
             '''
+          }
+        }
+      }
+    }
+
+    // Like oan_a2c_service and sandbox-platform: the chart that just installed, with its digest-pinned images,
+    // goes to oan-helm repository/develop/ (develop) or repository/staging/ (staging), the Helm repositories
+    // Rancher lists. staging publishes only a source tree develop published first. Runs on the build agent
+    // (python3, docker, git) and only after a successful Helm deploy; a failure marks the build UNSTABLE.
+    // ci/publish-chart.sh has the steps.
+    stage('Publish chart') {
+      when { expression { env.CHART_CHANNEL && env.LEADS_DEPLOYED == 'true' } }
+      steps {
+        catchError(buildResult: 'UNSTABLE', stageResult: 'UNSTABLE') {
+          unstash 'leads-images'
+          script {
+            if (env.CHART_CHANNEL == 'staging') {
+              // The workspace holds the staging branch only; the develop commits the chart index names are needed.
+              withCredentials([gitUsernamePassword(credentialsId: scm.userRemoteConfigs[0].credentialsId, gitToolName: 'Default')]) {
+                sh 'git fetch --quiet --no-tags origin +refs/heads/develop:refs/remotes/origin/develop'
+              }
+            }
+          }
+          withCredentials([usernamePassword(credentialsId: 'oan-helm-fork-token', usernameVariable: 'GH_USER', passwordVariable: 'GH_TOKEN')]) {
+            sh 'bash ci/publish-chart.sh leads-images.args'
           }
         }
       }
