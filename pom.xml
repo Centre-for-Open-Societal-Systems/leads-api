@@ -28,6 +28,7 @@
 	</scm>
 	<properties>
 		<java.version>17</java.version>
+		<cloud-storage-sdk.version>2.0.2</cloud-storage-sdk.version>
 	</properties>
 	<dependencies>
         <dependency>
@@ -242,6 +243,18 @@
             <groupId>org.apache.commons</groupId>
             <artifactId>commons-csv</artifactId>
             <version>1.9.0</version>
+        </dependency>
+        <!-- Sunbird cloud storage SDK (Java): compile on the API, runtime on the AWS S3 provider -->
+        <dependency>
+            <groupId>org.sunbird</groupId>
+            <artifactId>cloud-storage-sdk-api</artifactId>
+            <version>${cloud-storage-sdk.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>org.sunbird</groupId>
+            <artifactId>cloud-storage-sdk-aws</artifactId>
+            <version>${cloud-storage-sdk.version}</version>
+            <scope>runtime</scope>
         </dependency>
         <dependency>
             <groupId>org.mockito</groupId>

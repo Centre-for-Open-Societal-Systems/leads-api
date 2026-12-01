@@ -1,0 +1,33 @@
+{
+    "$schema": "http://json-schema.org/draft-07/schema#",
+    "type": "object",
+    "properties": {
+        "grievanceId": {
+            "type": "string",
+            "prefix": "grievance-",
+            "key": "Primary",
+            "keyLength": 12,
+            "description": "description about grievanceId"
+        },
+        "phone_number": {
+            "type": "string",
+            "description": "Phone number of the grievance"
+        },
+        "country_code": {
+            "type": "string",
+            "description": "Country code from where the grievance comes"
+        },
+        "description": {
+            "type": "string",
+            "description": "Optional note about the grievance"
+        },
+        "timestamp": {
+            "type": "string",
+            "description": "Optional time of the call, ISO-8601 (e.g. 2026-11-09T09:30:00+03:00)"
+        }
+    },
+    "required": [
+        "phone_number",
+        "country_code"
+    ]
+}

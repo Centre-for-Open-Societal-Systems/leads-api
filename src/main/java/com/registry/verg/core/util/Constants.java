@@ -79,6 +79,20 @@ public class Constants{
     public static final String LEADS_ID_RQST = "leadsId";
     public static final String LEADS_INDEX_NAME = "leads_index";
 
+    
+    // Grievance Specific Constants
+    public static final String GRIEVANCE_VALIDATION_FILE_JSON = "/payloadValidation/grievancePayloadValidation.json";
+    public static final String GRIEVANCE_ID_RQST = "grievanceId";
+    public static final String GRIEVANCE_INDEX_NAME = "grievance_index";
+    // Server-owned fields on a grievance describing its stored recording
+    public static final String AUDIO_FILE_NAME = "audio_file_name";
+    public static final String AUDIO_CONTENT_TYPE = "audio_content_type";
+    public static final String AUDIO_SIZE = "audio_size";
+    public static final String AUDIO_OBJECT_KEY = "audio_object_key";
+    public static final String AUDIO_URL = "audio_url";
+    public static final java.util.List<String> AUDIO_FIELDS = java.util.List.of(
+            AUDIO_FILE_NAME, AUDIO_CONTENT_TYPE, AUDIO_SIZE, AUDIO_OBJECT_KEY, AUDIO_URL);
+
         private Constants() {
     }
 }

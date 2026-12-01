@@ -718,7 +718,10 @@ data "kubectl_file_documents" "secrets" {
     es_username            = var.es_username
     es_password            = var.es_password
     a2c_webhook_api_key    = var.a2c_webhook_api_key
-    a2c_webhook_api_secret = var.a2c_webhook_api_secret
+
+    grievance_webhook_gateway_key = var.grievance_webhook_gateway_key
+    grievance_audio_access_key    = var.grievance_audio_access_key
+    grievance_audio_secret_key    = var.grievance_audio_secret_key
   })
 }
 
@@ -737,13 +740,23 @@ data "kubectl_file_documents" "configmap" {
     db_name             = var.db_name
     a2c_webhook_url     = var.a2c_webhook_url
     a2c_webhook_enabled = var.a2c_webhook_enabled
+
+    grievance_webhook_enabled = var.grievance_webhook_enabled
+    grievance_webhook_url     = var.grievance_webhook_url
+    grievance_audio_region    = var.aws_region
+    # Use the local (known at plan time), not aws_s3_bucket.*.bucket: kubectl_file_documents
+    # derives for_each keys from the rendered content, which must be known during plan.
+    grievance_audio_bucket    = local.grievance_audio_bucket_name
   })
 }
 
 resource "kubectl_manifest" "configmap" {
-  for_each   = data.kubectl_file_documents.configmap.manifests
-  yaml_body  = each.value
-  depends_on = [aws_eks_node_group.leads_nodes]
+  for_each  = data.kubectl_file_documents.configmap.manifests
+  yaml_body = each.value
+  depends_on = [
+    aws_eks_node_group.leads_nodes,
+    aws_s3_bucket.grievance_audio
+  ]
 }
 
 # ----------------------------------

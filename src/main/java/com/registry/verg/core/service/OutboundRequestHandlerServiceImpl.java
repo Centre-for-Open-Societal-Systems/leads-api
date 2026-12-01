@@ -13,7 +13,9 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.*;
 import org.springframework.stereotype.Service;
 import org.springframework.util.CollectionUtils;
+import org.springframework.util.MultiValueMap;
 import org.springframework.web.client.HttpClientErrorException;
+import org.springframework.web.client.HttpStatusCodeException;
 import org.springframework.web.client.RestTemplate;
 
 import java.util.HashMap;
@@ -210,6 +212,40 @@ public class OutboundRequestHandlerServiceImpl {
                 log.warn("Error Response: " + mapper.writeValueAsString(response));
             } catch (Exception e1) {
             }
+        }
+        return response;
+    }
+
+    /**
+     * POSTs {@code body} as multipart/form-data. Error responses are parsed into the returned map
+     * when possible and logged; transport errors propagate to the caller.
+     */
+    public Map<String, Object> fetchResultUsingMultipartPost(String uri, MultiValueMap<String, Object> body,
+            Map<String, String> headersValues) {
+        Map<String, Object> response = null;
+        try {
+            HttpHeaders headers = new HttpHeaders();
+            if (!CollectionUtils.isEmpty(headersValues)) {
+                headersValues.forEach(headers::set);
+            }
+            headers.setContentType(MediaType.MULTIPART_FORM_DATA);
+            HttpEntity<MultiValueMap<String, Object>> entity = new HttpEntity<>(body, headers);
+            if (log.isDebugEnabled()) {
+                log.debug(this.getClass().getCanonicalName() + ".fetchResultUsingMultipartPost" + System.lineSeparator()
+                        + "URI: " + uri + System.lineSeparator() + "Parts: " + body.keySet());
+            }
+            response = restTemplate.postForObject(uri, entity, Map.class);
+            if (log.isDebugEnabled()) {
+                logDetails(uri, response);
+            }
+        } catch (HttpStatusCodeException hse) {
+            try {
+                response = (new ObjectMapper()).readValue(hse.getResponseBodyAsString(),
+                        new TypeReference<HashMap<String, Object>>() {
+                        });
+            } catch (Exception e1) {
+            }
+            log.error("Error received: " + hse.getStatusCode() + " " + hse.getResponseBodyAsString(), hse);
         }
         return response;
     }
