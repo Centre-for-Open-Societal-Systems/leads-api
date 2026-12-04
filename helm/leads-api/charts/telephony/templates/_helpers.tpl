@@ -82,7 +82,8 @@ fullname (<release> when the release name contains "leads-api", otherwise <relea
 {{/* The telephony Secret's data (secret.create): `secret.values`, then at install time
 - DB_PASSWORD, when not given, copied from secret.dbPasswordFrom (a Secret in another namespace,
   e.g. the shared PostgreSQL's), so no one keeps a copy of it;
-- ESL_PASSWORD, when not given, kept from this chart's existing Secret, else generated once.
+- ESL_PASSWORD and RECORDING_UPLOAD_TOKEN, when not given and generateEslPassword /
+  generateRecordingUploadToken are on, kept from this chart's existing Secret, else generated once.
 Both use Helm `lookup` (the deployer needs `get` on those Secrets); `helm template` cannot read
 the cluster, so set the values directly there. Returns YAML; used by the Secret and the
 pods' checksum annotations. */}}
@@ -97,10 +98,12 @@ pods' checksum annotations. */}}
 {{- end -}}
 {{- $_ := set $v "DB_PASSWORD" (b64dec $raw) -}}
 {{- end -}}
-{{- if and .Values.secret.generateEslPassword (not (get $v "ESL_PASSWORD")) -}}
 {{- $own := lookup "v1" "Secret" .Release.Namespace .Values.secret.name -}}
-{{- $kept := dig "data" "ESL_PASSWORD" "" $own -}}
-{{- $_ := set $v "ESL_PASSWORD" (ternary (b64dec $kept) (randAlphaNum 32) (ne $kept "")) -}}
+{{- range $key, $on := dict "ESL_PASSWORD" .Values.secret.generateEslPassword "RECORDING_UPLOAD_TOKEN" .Values.secret.generateRecordingUploadToken -}}
+{{- if and $on (not (get $v $key)) -}}
+{{- $kept := dig "data" $key "" $own -}}
+{{- $_ := set $v $key (ternary (b64dec $kept) (randAlphaNum 32) (ne $kept "")) -}}
+{{- end -}}
 {{- end -}}
 {{- toYaml $v -}}
 {{- end -}}

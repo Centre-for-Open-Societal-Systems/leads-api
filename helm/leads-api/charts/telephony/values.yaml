@@ -1,13 +1,15 @@
 # Telephony lead capture, a dependency of the leads-api chart (values key `telephony`).
-# Source: https://github.com/A5HW1NRA7AN/Telephony-Service/tree/freeswitch-kubernetes
-# (same commit as Centre-for-Open-Societal-Systems/Telephony-Service freeswitch-kubernetes).
+# Source: https://github.com/Centre-for-Open-Societal-Systems/Telephony-Service/tree/develop
+# (images built by its Jenkinsfile: eoan/leads-api/<image>:0.2.0-develop.<build>).
 # Call flow:
 #
-#   caller -> SIP trunk -> freeswitch (answer, play greeting)
-#          -> ESL outbound socket -> event-publisher -> lead-service (lead_db)
-#          -> POST /leads/v1/initiate on the Leads API of the same release
+#   caller -> SIP trunk -> freeswitch (Lua IVR: language, then service menu)
+#          <- inbound ESL (8021) <- event-publisher -> lead-service (lead_db)
+#          -> POST /leads/v1/initiate on the Leads API of the same release (credit, callbacks)
+#   grievance recordings: freeswitch spool -> PUT lead-service /api/v1/recordings/{id}
+#          -> grievanceRegistry.url (multipart)
 #
-# Images are pinned by digest; the tag in the comment says which build it is.
+# Images: tag + optional digest; the Jenkins job passes the digest it finds in ECR.
 
 # ECR registry of the three telephony images (ap-south-1, eoan/leads-api/<image>, the OAN
 # naming standard). The parent chart adds it to its ECR pull
@@ -18,8 +20,9 @@ registry: 379220350808.dkr.ecr.ap-south-1.amazonaws.com
 imagePullSecrets: []
 
 # Credentials, read by name and key; never from Git. Keys: DB_USER, DB_PASSWORD
-# (lead_db), ESL_PASSWORD (FreeSWITCH event socket); optional
-# LEAD_REGISTRY_API_KEY_VALUE (sent in leadRegistry.apiKeyHeader).
+# (lead_db), ESL_PASSWORD (FreeSWITCH event socket), RECORDING_UPLOAD_TOKEN (FreeSWITCH ->
+# lead-service recording uploads); optional LEAD_REGISTRY_API_KEY_VALUE (sent in
+# leadRegistry.apiKeyHeader) and GRIEVANCE_REGISTRY_API_KEY_VALUE (grievanceRegistry.apiKeyHeader).
 secret:
   name: leads-telephony-secrets
   # true: the chart owns Secret `name`, filled from `values` (the delivery's secret
@@ -37,6 +40,8 @@ secret:
   # keep it on upgrades (read back from this Secret). Only FreeSWITCH and the event
   # publisher in this release use it.
   generateEslPassword: false
+  # The same for RECORDING_UPLOAD_TOKEN (shared by FreeSWITCH and lead-service only).
+  generateRecordingUploadToken: false
 
 # Where lead-service posts leads. Empty url: the Leads API Service of this release,
 # http://<service>.<namespace>.svc.cluster.local:<leadsApiPort>/leads/v1/initiate.
@@ -50,16 +55,27 @@ leadRegistry:
   # The Leads API has no inbound auth; set both to send a key header.
   apiKeyHeader: ""
 
+# Where lead-service relays grievance recordings (multipart, the WAV as `file`, 10 MB cap):
+# the full URL including /grievance/v1/create. Empty: recordings are kept in the FreeSWITCH
+# spool (freeswitch.recordings) and retried until it is set; JSON leads are not affected.
+grievanceRegistry:
+  url: ""
+  apiKeyHeader: ""
+  defaultRegion: ET
+  # Read timeout of the central recording response; keep below
+  # freeswitch.recordings.uploadTimeoutSeconds.
+  readTimeoutSeconds: 300
+
 leadService:
   replicas: 2
   image:
     repository: eoan/leads-api/lead-service
-    # build 23, copied from ap-northeast-1 freeswitch-*:23 (same digest)
-    tag: "0.1.0-develop.23"
-    digest: sha256:cff58b507f71f490a97e59f71aea23d91f0fad738a515a5a36009a28a03e9e01
+    # Telephony-Service develop build 1 (its Jenkinsfile prints the tag and digests).
+    tag: "0.2.0-develop.1"
+    digest: ""
     pullPolicy: IfNotPresent
   # Hangup events from these dialplan contexts create leads (inbound calls run in `public`).
-  leadContext: "public,from-missed-call"
+  leadContext: "public"
   # Empty: the in-chart database (<release>-telephony-db). Set for an external PostgreSQL.
   dbUrl: ""
   resources:
@@ -67,17 +83,26 @@ leadService:
     limits: { cpu: "1", memory: 512Mi }
 
 eventPublisher:
-  replicas: 2
+  # Always one replica (each publisher subscribes to all of FreeSWITCH's events).
   image:
     repository: eoan/leads-api/event-publisher
-    # build 23, copied from ap-northeast-1 freeswitch-*:23 (same digest)
-    tag: "0.1.0-develop.23"
-    digest: sha256:3f9d9b8fa2d09be80ca065bb36cfac4a10a56733f07011ccc54105e07e77da3f
+    # Telephony-Service develop build 1 (its Jenkinsfile prints the tag and digests).
+    tag: "0.2.0-develop.1"
+    digest: ""
     pullPolicy: IfNotPresent
   maxRetries: 3
-  # Events lead-service did not accept are spooled here and retried every 30 s. An
-  # emptyDir: it survives container restarts, not the pod's deletion.
-  spoolDir: /app/spool
+  # Dialplan contexts whose ESL events are forwarded.
+  eslContexts: public
+  # Every received event is written here before it is posted, and replayed after a restart.
+  spool:
+    dir: /var/lib/telephony/events
+    persistence:
+      enabled: true
+      # Use an existing PVC instead of creating <release>-telephony-event-publisher-spool.
+      existingClaim: ""
+      # Empty: the cluster's default StorageClass.
+      storageClassName: ""
+      size: 1Gi
   resources:
     requests: { cpu: 250m, memory: 256Mi }
     limits: { cpu: "1", memory: 512Mi }
@@ -86,19 +111,35 @@ freeswitch:
   enabled: true
   image:
     repository: eoan/leads-api/freeswitch
-    # build 23, copied from ap-northeast-1 freeswitch-*:23 (same digest)
-    tag: "0.1.0-develop.23"
-    digest: sha256:dba2ea6852080b13a0d2c8b37aefa5e64d1e785ccc046b86ad816fa9642a9c22
+    # Telephony-Service develop build 1 (its Jenkinsfile prints the tag and digests).
+    tag: "0.2.0-develop.1"
+    digest: ""
     pullPolicy: IfNotPresent
   # FreeSWITCH runs on the node's network (SIP 5060 UDP/TCP, RTP UDP 16384-32768, the
   # FreeSWITCH default range), so
   # one node answers the SIP trunk. Pin it with nodeSelector and set extIp to that
-  # node's public IP; empty uses auto-nat.
+  # node's public IP (required: advertised in SIP/SDP).
   extIp: ""
   # Source addresses (CIDRs) of the SIP trunk. FreeSWITCH accepts calls only from these
   # (acl.conf list sip_trunk, default deny). Required while freeswitch is enabled, so a node
   # with a public IP never answers arbitrary callers (e.g. the trunk provider's signalling ranges).
   sipTrunkCidrs: []
+  # Grievance recordings wait here until lead-service acknowledges the upload; failed and
+  # pending files are kept across restarts and image upgrades.
+  recordings:
+    spoolDir: /var/lib/telephony/recordings
+    # Seconds allowed for one upload attempt, and between retry scans.
+    uploadTimeoutSeconds: 360
+    retrySeconds: 30
+    persistence:
+      enabled: true
+      # Use an existing PVC instead of creating <release>-telephony-freeswitch-recordings.
+      existingClaim: ""
+      # Empty: the cluster's default StorageClass.
+      storageClassName: ""
+      size: 5Gi
+  # Input-energy threshold below which a grievance recording counts as silence.
+  grievanceAudioThreshold: 200
   nodeSelector: {}
   tolerations: []
   resources:

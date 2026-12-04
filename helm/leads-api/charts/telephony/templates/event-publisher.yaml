@@ -1,5 +1,29 @@
 {{- $name := printf "%s-event-publisher" (include "telephony.fullname" .) }}
 {{- $selector := dict "root" . "component" "event-publisher" }}
+{{- $spool := .Values.eventPublisher.spool }}
+{{- if and $spool.persistence.enabled (not $spool.persistence.existingClaim) }}
+# Event spool: every event received from ESL is written here before it is posted to
+# lead-service, and replayed after a restart. Kept on uninstall.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ $name }}-spool
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "telephony.labels" . | nindent 4 }}
+    app.kubernetes.io/component: event-publisher
+  annotations:
+    helm.sh/resource-policy: keep
+spec:
+  accessModes: ["ReadWriteOnce"]
+  {{- with $spool.persistence.storageClassName }}
+  storageClassName: {{ . }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ $spool.persistence.size }}
+---
+{{- end }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -9,13 +33,22 @@ metadata:
     {{- include "telephony.labels" . | nindent 4 }}
     app.kubernetes.io/component: event-publisher
 spec:
-  replicas: {{ .Values.eventPublisher.replicas }}
+  # Exactly one: each publisher subscribes to FreeSWITCH's events over ESL, so a second one
+  # would post every call twice. Recreate: the spool volume is ReadWriteOnce.
+  replicas: 1
   revisionHistoryLimit: 5
+  strategy:
+    type: Recreate
   selector:
     matchLabels:
       {{- include "telephony.selectorLabels" $selector | nindent 6 }}
   template:
     metadata:
+      annotations:
+        checksum/config: {{ toJson .Values.eventPublisher | sha256sum }}
+        {{- if .Values.secret.create }}
+        checksum/secret: {{ include "telephony.secretData" . | sha256sum }}
+        {{- end }}
       labels:
         {{- include "telephony.selectorLabels" $selector | nindent 8 }}
     spec:
@@ -33,18 +66,26 @@ spec:
             - name: http
               containerPort: 8080
               protocol: TCP
-            # FreeSWITCH connects here (dialplan `socket ... async full`).
-            - name: esl
-              containerPort: 8084
-              protocol: TCP
           env:
+            # Inbound ESL: the publisher connects to FreeSWITCH (no dialplan socket any more).
+            - name: FREESWITCH_ESL_HOST
+              value: {{ printf "%s-freeswitch-esl.%s.svc.cluster.local" (include "telephony.fullname" .) .Release.Namespace | quote }}
+            - name: FREESWITCH_ESL_PORT
+              value: "8021"
+            - name: FREESWITCH_ESL_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "telephony.secretName" . }}
+                  key: ESL_PASSWORD
+            # Dialplan contexts whose events are forwarded (inbound calls run in `public`).
+            - name: FREESWITCH_ESL_CONTEXTS
+              value: {{ .Values.eventPublisher.eslContexts | quote }}
+            - name: ESL_SPOOL_DIR
+              value: {{ $spool.dir | quote }}
             - name: LEAD_SERVICE_URL
               value: {{ include "telephony.leadServiceUrl" . | quote }}
             - name: LEAD_SERVICE_MAX_RETRIES
               value: {{ .Values.eventPublisher.maxRetries | quote }}
-            # telephony.esl.spool-dir: events lead-service did not accept, retried later.
-            - name: TELEPHONY_ESL_SPOOL_DIR
-              value: {{ .Values.eventPublisher.spoolDir | quote }}
           # Spring Boot enables the liveness/readiness groups when it runs on Kubernetes.
           readinessProbe:
             httpGet:
@@ -63,10 +104,15 @@ spec:
             {{- toYaml .Values.eventPublisher.resources | nindent 12 }}
           volumeMounts:
             - name: spool
-              mountPath: {{ .Values.eventPublisher.spoolDir }}
+              mountPath: {{ $spool.dir }}
       volumes:
         - name: spool
+          {{- if $spool.persistence.enabled }}
+          persistentVolumeClaim:
+            claimName: {{ $spool.persistence.existingClaim | default (printf "%s-spool" $name) }}
+          {{- else }}
           emptyDir: {}
+          {{- end }}
 ---
 apiVersion: v1
 kind: Service
@@ -84,8 +130,4 @@ spec:
     - name: http
       port: 8080
       targetPort: http
-      protocol: TCP
-    - name: esl
-      port: 8084
-      targetPort: esl
       protocol: TCP

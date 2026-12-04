@@ -41,9 +41,17 @@ telephony:
       name: oan-frappe-common-db
       key: password
     generateEslPassword: true
+    # RECORDING_UPLOAD_TOKEN (FreeSWITCH -> lead-service recording uploads): the same, generated once.
+    generateRecordingUploadToken: true
   leadService:
     # lead_db on the same shared PostgreSQL (used only when the job runs with TELEPHONY).
     dbUrl: jdbc:postgresql://oan-frappe-common-db-postgresql-subchart.frappe-common.svc.cluster.local:5432/lead_db
+  # Event spool on NFS (the cluster has two default StorageClasses; nfs-csi is the one
+  # frappe-common uses), so spooled events survive a reschedule.
+  eventPublisher:
+    spool:
+      persistence:
+        storageClassName: nfs-csi
   freeswitch:
     # FreeSWITCH uses the node's network (SIP 5060 UDP/TCP, RTP UDP 16384-32768): pinned to the
     # leads node, EC2 `services-development` (i-09ad0ea954f499105, 10.0.1.131). ci/deploy-leads-helm.sh
@@ -65,6 +73,11 @@ telephony:
     - 54.169.127.128/30
     - 54.252.254.64/30
     - 177.71.206.192/30
+    # Grievance recordings wait here until lead-service has relayed them (grievanceRegistry.url
+    # is not set yet, so they are kept and retried).
+    recordings:
+      persistence:
+        storageClassName: nfs-csi
 
 # Small dev footprint, like the old release on this cluster (oan-leads-api: 40m API, 5m redis):
 # the leads node is short on CPU, and the chart defaults (2 x 250m + 100m redis) left pods

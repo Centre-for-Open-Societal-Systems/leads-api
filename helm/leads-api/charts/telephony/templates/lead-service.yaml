@@ -17,7 +17,7 @@ spec:
   template:
     metadata:
       annotations:
-        checksum/config: {{ toJson (list .Values.leadService .Values.leadRegistry) | sha256sum }}
+        checksum/config: {{ toJson (list .Values.leadService .Values.leadRegistry .Values.grievanceRegistry) | sha256sum }}
         {{- if .Values.secret.create }}
         checksum/secret: {{ include "telephony.secretData" . | sha256sum }}
         {{- end }}
@@ -51,8 +51,6 @@ spec:
                 secretKeyRef:
                   name: {{ include "telephony.secretName" . }}
                   key: DB_PASSWORD
-            - name: AMI_ENABLED
-              value: "false"
             - name: LEAD_CONTEXT
               value: {{ .Values.leadService.leadContext | quote }}
             # The dependency on the Leads API: every call lead is posted here.
@@ -66,6 +64,28 @@ spec:
                   name: {{ include "telephony.secretName" . }}
                   key: LEAD_REGISTRY_API_KEY_VALUE
                   optional: true
+            # Grievance recordings (multipart, WAV as `file`). Empty: recordings stay in the
+            # FreeSWITCH spool and are retried until a URL is set.
+            - name: GRIEVANCE_REGISTRY_URL
+              value: {{ .Values.grievanceRegistry.url | quote }}
+            - name: GRIEVANCE_REGISTRY_API_KEY_HEADER
+              value: {{ .Values.grievanceRegistry.apiKeyHeader | quote }}
+            - name: GRIEVANCE_REGISTRY_API_KEY_VALUE
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "telephony.secretName" . }}
+                  key: GRIEVANCE_REGISTRY_API_KEY_VALUE
+                  optional: true
+            - name: GRIEVANCE_DEFAULT_REGION
+              value: {{ .Values.grievanceRegistry.defaultRegion | quote }}
+            # Bearer token FreeSWITCH's uploader sends with each recording (PUT /api/v1/recordings/{id}).
+            - name: RECORDING_UPLOAD_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "telephony.secretName" . }}
+                  key: RECORDING_UPLOAD_TOKEN
+            - name: RECORDING_UPLOAD_READ_TIMEOUT_SECONDS
+              value: {{ .Values.grievanceRegistry.readTimeoutSeconds | quote }}
           readinessProbe:
             httpGet:
               path: /actuator/health/readiness

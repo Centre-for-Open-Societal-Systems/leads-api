@@ -27,7 +27,7 @@
 #    BUILD_NUMBER, DEPLOY_TARGET                          name the ap-south-1 leads-api copy
 #    LEADS_VERSION       optional, default 0.1.0 (the chart's appVersion)
 #    TELEPHONY           true|false: install the telephony subchart
-#    TELEPHONY_TAG       optional, e.g. 0.1.0-develop.24; empty = the build pinned in the chart
+#    TELEPHONY_TAG       optional, e.g. 0.2.0-develop.2; empty = the build pinned in the chart
 #    TEL_AWS_ACCESS_KEY_ID / TEL_AWS_SECRET_ACCESS_KEY
 #                        optional (Jenkins TELEPHONY_AWS_CRED): an identity used only for the
 #                        telephony images, needed only to copy one missing from ap-south-1 out
@@ -183,7 +183,7 @@ for pair in leadService:lead-service eventPublisher:event-publisher freeswitch:f
   key=${pair%%:*}; image=${pair#*:}
   tag="${TELEPHONY_TAG:-$(chart_tag "$image")}"
   [ -n "$tag" ] || { echo "no tag for $image in $CHART_TEL_VALUES" >&2; exit 1; }
-  build=${tag##*.}                                   # 0.1.0-develop.23 -> 23
+  build=${tag##*.}                                   # 0.2.0-develop.3 -> 3
   [[ "$build" =~ ^[0-9]+$ ]] || { echo "cannot derive a build number from tag $tag" >&2; exit 1; }
   d=$(ensure_image "$DST_PREFIX/$image" "$tag" "$TEL_SRC_REGION" "${TEL_SRC_PREFIX}${image}" "$build")
   # Always pass tag + the digest that exists in ap-south-1 (overrides the chart's pin).

@@ -12,10 +12,10 @@ keywords:
 home: https://github.com/Centre-for-Open-Societal-Systems/leads-api
 sources:
   - https://github.com/Centre-for-Open-Societal-Systems/leads-api
-  - https://github.com/A5HW1NRA7AN/Telephony-Service/tree/freeswitch-kubernetes
+  - https://github.com/Centre-for-Open-Societal-Systems/Telephony-Service/tree/develop
 # Telephony is bundled as source in charts/telephony (reviewed in Git, no archive).
 dependencies:
   - name: telephony
-    version: 0.1.0
+    version: 0.2.0
     repository: file://charts/telephony
     condition: telephony.enabled
