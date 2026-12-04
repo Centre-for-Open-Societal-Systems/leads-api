@@ -12,6 +12,10 @@ config:
   # No Elasticsearch on this cluster yet: a placeholder host, so the app starts (search and
   # indexing calls fail until a real host is set here or in the Jenkins credential).
   ELASTICSEARCH_HOST: elasticsearch-pending
+  # Every new lead is forwarded to A2C on dev through its gateway route POST /v1/webhooks/leads
+  # (key-auth, consumer oan-ivr-vendor; private source addresses only, which the dev node is).
+  A2C_WEBHOOK_INITIATE_ENABLED: "true"
+  A2C_WEBHOOK_INITIATE_URL: https://a2c-service.development.oanstaging.com/v1/webhooks/leads
 
 secrets:
   values:
@@ -26,6 +30,15 @@ secrets:
     namespace: frappe-common
     name: oan-frappe-common-db
     key: password
+  # The A2C webhook key: the APISIX consumer key of oan-ivr-vendor, read at install time (the
+  # deployer may get it: oan-helm environments/dev/values/oan-cluster-access.yaml gatewayReadSecrets).
+  # The Jenkins credential LEADS_VALUES_CRED can still set secrets.values.A2C_WEBHOOK_API_KEY,
+  # which wins over this.
+  valuesFrom:
+    A2C_WEBHOOK_API_KEY:
+      namespace: api6-gateway
+      name: oan-ivr-vendor
+      key: key
 
 # Redis: the in-chart cache (chart default).
 

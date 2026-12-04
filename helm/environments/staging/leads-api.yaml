@@ -18,6 +18,10 @@ config:
   # No Elasticsearch on QA yet: a placeholder host, as on dev, so the app starts (search and
   # indexing calls fail until a real host is set).
   ELASTICSEARCH_HOST: elasticsearch-pending
+  # Every new lead is forwarded to A2C on QA through its gateway route POST /v1/webhooks/leads
+  # (key-auth, consumer oan-ivr-vendor; private source addresses only, which the QA node is).
+  A2C_WEBHOOK_INITIATE_ENABLED: "true"
+  A2C_WEBHOOK_INITIATE_URL: https://a2c-service.qa.oanstaging.com/v1/webhooks/leads
 
 secrets:
   values:
@@ -34,6 +38,14 @@ secrets:
     namespace: frappe-common
     name: oan-frappe-common-db-app-leads-db
     key: password
+  # The A2C webhook key: the APISIX consumer key of oan-ivr-vendor, read at install time (the
+  # deployer may get it: oan-helm environments/qa/values/oan-cluster-access.yaml gatewayReadSecrets),
+  # so a key rotation there reaches leads-api on its next deploy and no one keeps a copy.
+  valuesFrom:
+    A2C_WEBHOOK_API_KEY:
+      namespace: api6-gateway
+      name: oan-ivr-vendor
+      key: key
 
 # No pull secret on QA: the node pulls from ECR with its IAM role (kubelet
 # ecr-credential-provider), as a2c and grievance do there.
