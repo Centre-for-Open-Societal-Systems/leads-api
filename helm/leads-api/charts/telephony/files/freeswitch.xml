@@ -1,16 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  FreeSWITCH configuration from Telephony-Service (freeswitch-kubernetes,
-  deploy/helm/telephony/templates/freeswitch-configmap.yaml), rendered with tpl.
-  Changes: the ESL password is read from the mounted Secret, and the ESL socket
-  targets this release's event-publisher Service.
+  FreeSWITCH configuration from Telephony-Service develop (freeswitch/conf/freeswitch.xml),
+  rendered with tpl and mounted over the image's copy. Unchanged from upstream: the env-set
+  variables (EXTERNAL_IP, FREESWITCH_ESL_PASSWORD, ESL_LISTEN_IP, all set on the pod), the
+  inbound ESL listener with its private-network ACL, mod_lua, and the dialplan, which the image
+  ships in /etc/freeswitch/dialplan (calls run the Lua IVR in /opt/telephony/ivr).
+  Added here: the sip_trunk ACL on the external profile (freeswitch.sipTrunkCidrs), because
+  FreeSWITCH runs on the node's network and the node has a public IP.
 -->
 <document type="freeswitch/xml">
-  <!-- Global Variables -->
+  <X-PRE-PROCESS cmd="env-set" data="EXTERNAL_IP=$EXTERNAL_IP"/>
+  <X-PRE-PROCESS cmd="env-set" data="FREESWITCH_ESL_PASSWORD=$FREESWITCH_ESL_PASSWORD"/>
+  <X-PRE-PROCESS cmd="env-set" data="ESL_LISTEN_IP=$ESL_LISTEN_IP"/>
   <X-PRE-PROCESS cmd="set" data="domain=localhost"/>
   <X-PRE-PROCESS cmd="set" data="console_loglevel=info"/>
-  <!-- ESL password from the mounted Secret key ESL_PASSWORD; never stored in the ConfigMap. -->
-  <X-PRE-PROCESS cmd="exec-set" data="esl_password=cat /etc/freeswitch-secret/ESL_PASSWORD"/>
 
   <!-- CONFIGURATIONS SECTION -->
   <section name="configuration" description="Various Configuration">
@@ -22,18 +25,17 @@
       </mappings>
     </configuration>
 
-    <!-- Event Socket Library (ESL) Configuration -->
-    <configuration name="event_socket.conf" description="Event Socket Client">
-      <settings>
-        <param name="listen-ip" value="127.0.0.1"/>
-        <param name="listen-port" value="8021"/>
-        <param name="password" value="$${esl_password}"/>
-      </settings>
-    </configuration>
-
-    <!-- Inbound ACL: only the SIP trunk may send calls (freeswitch.sipTrunkCidrs). -->
     <configuration name="acl.conf" description="Network Lists">
       <network-lists>
+        <!-- Event-socket clients: the event publisher reaches ESL through a ClusterIP Service,
+             so its connection arrives from a pod address; never from the internet. -->
+        <list name="esl_clients" default="deny">
+          <node type="allow" cidr="127.0.0.0/8"/>
+          <node type="allow" cidr="10.0.0.0/8"/>
+          <node type="allow" cidr="172.16.0.0/12"/>
+          <node type="allow" cidr="192.168.0.0/16"/>
+        </list>
+        <!-- Inbound SIP: only the SIP trunk may send calls (freeswitch.sipTrunkCidrs). -->
         <list name="sip_trunk" default="deny">
           {{- if not .Values.freeswitch.sipTrunkCidrs }}
           {{- fail "telephony: freeswitch.sipTrunkCidrs (the SIP trunk's source CIDRs) is required while freeswitch is enabled" }}
@@ -48,6 +50,17 @@
       </network-lists>
     </configuration>
 
+    <!-- Inbound observation only, on the node's private IP (ESL_LISTEN_IP = status.hostIP);
+         port 8021 is not opened in the node's security group. -->
+    <configuration name="event_socket.conf" description="Event Socket Client">
+      <settings>
+        <param name="listen-ip" value="$${ESL_LISTEN_IP}"/>
+        <param name="listen-port" value="8021"/>
+        <param name="password" value="$${FREESWITCH_ESL_PASSWORD}"/>
+        <param name="apply-inbound-acl" value="esl_clients"/>
+      </settings>
+    </configuration>
+
     <!-- Core Modules to Load -->
     <configuration name="modules.conf" description="Modules">
       <modules>
@@ -59,7 +72,9 @@
         <load module="mod_sofia"/>
         <load module="mod_sndfile"/>
         <load module="mod_shout"/>
+        <load module="mod_loopback"/>
         <load module="mod_event_socket"/>
+        <load module="mod_lua"/>
       </modules>
     </configuration>
 
@@ -88,9 +103,10 @@
         <param name="tracelevel" value="0"/>
       </global_settings>
       <profiles>
-        <!-- External Profile for Twilio Trunk Ingress -->
+        <!-- External profile for provider SIP trunk ingress. -->
         <profile name="external">
           <settings>
+            <param name="NDLB-force-rport" value="true"/>
             <param name="debug" value="0"/>
             <param name="sip-trace" value="no"/>
             <param name="context" value="public"/>
@@ -101,10 +117,18 @@
             <param name="codec-prefs" value="PCMU,PCMA"/>
             <param name="use-rtp-timer" value="true"/>
             <param name="rtp-timer-name" value="soft"/>
+
+            <!-- Bind to the node's private IP (host network) -->
             <param name="rtp-ip" value="$${local_ip_v4}"/>
             <param name="sip-ip" value="$${local_ip_v4}"/>
-            <param name="ext-rtp-ip" value="{{ .Values.freeswitch.extIp | default "auto-nat" }}"/>
-            <param name="ext-sip-ip" value="{{ .Values.freeswitch.extIp | default "auto-nat" }}"/>
+
+            <!-- Advertise the node's public IP (freeswitch.extIp) -->
+            <param name="ext-rtp-ip" value="$${EXTERNAL_IP}"/>
+            <param name="ext-sip-ip" value="$${EXTERNAL_IP}"/>
+
+            <!-- The RTP range the node's security group permits (16384-32768). -->
+            <param name="rtp-start-port" value="16384"/>
+            <param name="rtp-end-port" value="32768"/>
             <param name="rtp-timeout-sec" value="300"/>
             <param name="rtp-hold-timeout-sec" value="1800"/>
             <param name="challenge-realm" value="auto_to_local"/>
@@ -116,25 +140,9 @@
     </configuration>
   </section>
 
-  <!-- DIALPLAN SECTION -->
+  <!-- DIALPLAN SECTION: the image's dialplan/public.xml (Lua IVR) -->
   <section name="dialplan" description="Regex Routing Table">
-    <context name="public">
-      <extension name="inbound_sip">
-        <!-- Match all incoming calls -->
-        <condition field="destination_number" expression="^.*$">
-          <!-- Answer the call -->
-          <action application="answer"/>
-          <!-- Log call arrival -->
-          <action application="log" data="INFO Incoming call from ${caller_id_number} to ${destination_number}"/>
-          <!-- Play greeting baked in Docker image -->
-          <action application="playback" data="/usr/share/freeswitch/sounds/custom/greeting.wav"/>
-          <!-- Connect to this release's Event Publisher via Outbound ESL socket -->
-          <action application="socket" data="{{ include "telephony.fullname" . }}-event-publisher.{{ .Release.Namespace }}.svc.cluster.local:8084 async full"/>
-          <!-- Hangup the call if not already hung up by publisher -->
-          <action application="hangup"/>
-        </condition>
-      </extension>
-    </context>
+    <X-PRE-PROCESS cmd="include" data="dialplan/*.xml"/>
   </section>
 
   <!-- DIRECTORY SECTION -->

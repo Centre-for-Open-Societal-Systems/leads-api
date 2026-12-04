@@ -1,6 +1,6 @@
 dependencies:
 - name: telephony
   repository: file://charts/telephony
-  version: 0.1.0
-digest: sha256:62c4b4a394591c953f2cb9e407c49cb396a2d54e7e3902b27a72bdf87dce1991
-generated: "2026-11-19T13:27:31.6841388+05:30"
+  version: 0.2.0
+digest: sha256:1cc9e3fe8ccbd07a183bd0adfb008de8f7a7a06f5294c9ac5e4f5143a873a52c
+generated: "2026-12-04T12:38:01.8167671+05:30"

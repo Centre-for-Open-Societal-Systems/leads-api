@@ -48,7 +48,7 @@ pipeline {
     booleanParam(name: 'TELEPHONY', defaultValue: true,
            description: 'Install telephony in the same release, in namespace leads (never a separate namespace)')
     string(name: 'TELEPHONY_TAG', defaultValue: '',
-           description: 'Telephony image tag in ap-south-1 eoan/leads-api/* (e.g. 0.1.0-develop.24); empty = the build pinned in the chart')
+           description: 'Telephony image tag in ap-south-1 eoan/leads-api/* (e.g. 0.2.0-develop.2); empty = the build pinned in the chart')
     // Telephony-Service pushes every build to ap-south-1 eoan/leads-api/* itself, so the images
     // are normally read there with this agent's AWS identity and no extra credential. Name an
     // AWS credential here only to copy an image that is still missing from ap-northeast-1.

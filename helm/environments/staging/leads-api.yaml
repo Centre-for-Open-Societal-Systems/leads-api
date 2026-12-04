@@ -73,9 +73,16 @@ telephony:
       name: oan-frappe-common-db-app-lead-db
       key: password
     generateEslPassword: true
+    # RECORDING_UPLOAD_TOKEN (FreeSWITCH -> lead-service recording uploads): the same, generated once.
+    generateRecordingUploadToken: true
   leadService:
     # lead_db and its owner lead_service (LOGIN only) are created by frappe-common appDatabases.
     dbUrl: jdbc:postgresql://oan-frappe-common-db-postgresql-subchart.frappe-common.svc.cluster.local:5432/lead_db
+  # Event spool on NFS (nfs-csi, as frappe-common), so spooled events survive a reschedule.
+  eventPublisher:
+    spool:
+      persistence:
+        storageClassName: nfs-csi
   freeswitch:
     # FreeSWITCH uses the node's network (SIP 5060 UDP/TCP, RTP UDP 16384-32768): QA has one node,
     # oan-qa-1 (EC2 services-qa i-0bc504074887b2ad1, 10.0.1.82). ci/deploy-leads-helm.sh confirms
@@ -96,6 +103,11 @@ telephony:
     - 54.169.127.128/30
     - 54.252.254.64/30
     - 177.71.206.192/30
+    # Grievance recordings wait here until lead-service has relayed them (grievanceRegistry.url
+    # is not set yet, so they are kept and retried).
+    recordings:
+      persistence:
+        storageClassName: nfs-csi
 
 # Small footprint on the shared QA node, like dev.
 replicaCount: 1

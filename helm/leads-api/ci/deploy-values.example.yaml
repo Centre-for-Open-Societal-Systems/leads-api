@@ -33,6 +33,7 @@ telephony:
       DB_USER: <user>
       DB_PASSWORD: <password>
       ESL_PASSWORD: <password>
+      RECORDING_UPLOAD_TOKEN: <token>
   leadService:
     # lead_db on the shared PostgreSQL (or set postgres.enabled: true for an in-chart one).
     dbUrl: jdbc:postgresql://<postgres-host>:5432/lead_db
@@ -41,8 +42,8 @@ telephony:
   freeswitch:
     # The SIP trunk's source CIDRs; every other caller is rejected.
     sipTrunkCidrs: ["<cidr>"]
-    # Public IP of the node below (empty: auto-nat).
-    extIp: ""
+    # Public IP of the node below (required; advertised in SIP/SDP).
+    extIp: <public-ip>
     # FreeSWITCH uses the node's network (SIP 5060, RTP 16384-32768). While the old
     # Telephony-Service deploy is still running on the same cluster, pick a DIFFERENT node.
     nodeSelector:

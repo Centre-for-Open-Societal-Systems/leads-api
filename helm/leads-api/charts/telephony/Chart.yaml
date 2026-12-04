@@ -1,12 +1,12 @@
 apiVersion: v2
 name: telephony
-description: OAN Telephony lead capture for the OAN Leads API; FreeSWITCH (greeting, then ESL),
-  event publisher and lead-service, which posts every call lead to the Leads API.
+description: OAN Telephony lead capture for the OAN Leads API; FreeSWITCH (Lua IVR, grievance
+  recordings), event publisher (inbound ESL) and lead-service, which posts call leads to the
+  Leads API and relays recordings to the grievance API.
 type: application
-version: 0.1.0
-# Build 23 of the freeswitch-kubernetes branch (Telephony-Service Jenkinsfile).
-appVersion: "0.1.0-develop.23"
-home: https://github.com/A5HW1NRA7AN/Telephony-Service/tree/freeswitch-kubernetes
+version: 0.2.0
+# Telephony-Service develop (its Jenkinsfile builds eoan/leads-api/<image>:0.2.0-develop.<build>).
+appVersion: "0.2.0-develop.1"
+home: https://github.com/Centre-for-Open-Societal-Systems/Telephony-Service/tree/develop
 sources:
-- https://github.com/A5HW1NRA7AN/Telephony-Service/tree/freeswitch-kubernetes
-- https://github.com/Centre-for-Open-Societal-Systems/Telephony-Service
+- https://github.com/Centre-for-Open-Societal-Systems/Telephony-Service/tree/develop
