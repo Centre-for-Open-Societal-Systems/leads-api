@@ -15,9 +15,11 @@
 #              ap-south-1 eoan/leads-api/leads-api:<LEADS_VERSION>-<branch>.<BUILD_NUMBER>
 #              (dev -> 0.1.0-develop.<N>), the OAN naming standard.
 #  telephony:  ap-south-1 eoan/leads-api/{lead-service,event-publisher,freeswitch}:<tag>, where
-#              <tag> is TELEPHONY_TAG or, when empty, the build pinned in the chart. If missing,
-#              it is copied from the Telephony-Service push in ap-northeast-1
-#              (freeswitch-<image>:<build>).
+#              <tag> is TELEPHONY_TAG or, when empty, the build pinned in the chart. If missing:
+#              copied from the old Telephony-Service push in ap-northeast-1
+#              (freeswitch-<image>:<build>) when it is there; otherwise, for the chart pin only,
+#              built from Telephony-Service TELEPHONY_SOURCE_REF (default develop) and pushed as
+#              <version>-develop.src-<sha7>, which later builds of the same commit reuse.
 #  Present in ap-south-1: used as it is (source not read). Copies use `docker buildx imagetools
 #  create` (registry to registry, same digest, checked); a missing
 #  ap-south-1 repository is created with the eoan settings (immutable, scan on push, AES256).
@@ -28,6 +30,8 @@
 #    LEADS_VERSION       optional, default 0.1.0 (the chart's appVersion)
 #    TELEPHONY           true|false: install the telephony subchart
 #    TELEPHONY_TAG       optional, e.g. 0.2.0-develop.2; empty = the build pinned in the chart
+#    TELEPHONY_SOURCE_REF optional, default develop: the Telephony-Service branch built when
+#                        the chart pin is missing from ECR
 #    TEL_AWS_ACCESS_KEY_ID / TEL_AWS_SECRET_ACCESS_KEY
 #                        optional (Jenkins TELEPHONY_AWS_CRED): an identity used only for the
 #                        telephony images, needed only to copy one missing from ap-south-1 out
@@ -42,6 +46,9 @@ out="${1:?usage: resolve-leads-images.sh <args-file>}"
 : "${AWS_ACCOUNT_ID:?}" "${AWS_REGION:?}" "${ECR_REPO:?}" "${IMMUTABLE_TAG:?}"
 TELEPHONY="${TELEPHONY:-true}"
 TELEPHONY_TAG="${TELEPHONY_TAG:-}"
+# Source of telephony images the chart pins but nobody has pushed yet (public repository).
+TELEPHONY_SOURCE_REPO="${TELEPHONY_SOURCE_REPO:-https://github.com/Centre-for-Open-Societal-Systems/Telephony-Service.git}"
+TELEPHONY_SOURCE_REF="${TELEPHONY_SOURCE_REF:-develop}"
 LEADS_VERSION="${LEADS_VERSION:-0.1.0}"
 
 DST_REGION=ap-south-1                      # every image of the release is pulled from here
@@ -178,18 +185,90 @@ chart_tag() { # <image> -> the tag pinned in the chart
     f && $1=="tag:" {gsub(/"/,"",$2); print $2; exit}' "$CHART_TEL_VALUES"
 }
 
+TEL_IMAGES="lead-service event-publisher freeswitch"
+TEL_KEYS="leadService eventPublisher freeswitch"
+
+# All three telephony images, built from one Telephony-Service commit (public repository) and
+# pushed to ap-south-1 as <version>-develop.src-<sha7>. The tag names the source commit, so a
+# later build of the same commit reuses them, and it never clashes with the Telephony-Service
+# job's own <version>-develop.<N>. Sets TEL_TAG.
+build_from_source() { # <version, e.g. 0.2.0>
+  local version=$1 work sha image repo context
+  work=$(mktemp -d)
+  # shellcheck disable=SC2064
+  trap "rm -rf '$work'" RETURN
+  git clone -q --depth 1 --branch "$TELEPHONY_SOURCE_REF" "$TELEPHONY_SOURCE_REPO" "$work/src"
+  sha=$(git -C "$work/src" rev-parse --short=7 HEAD)
+  TEL_TAG="${version}-develop.src-${sha}"
+  local missing=""
+  for image in $TEL_IMAGES; do
+    [ -n "$(digest_of "$DST_REGION" "$DST_PREFIX/$image" "$TEL_TAG")" ] || missing="$missing $image"
+  done
+  if [ -z "$missing" ]; then
+    echo "telephony: ${TEL_TAG} already built from ${TELEPHONY_SOURCE_REF}@${sha}" >&2
+    return 0
+  fi
+  echo "telephony: building${missing} from ${TELEPHONY_SOURCE_REPO} ${TELEPHONY_SOURCE_REF}@${sha} as ${TEL_TAG}" >&2
+  aws ecr get-login-password --region "$DST_REGION" \
+    | docker login -u AWS --password-stdin "$(registry "$DST_REGION")" >/dev/null
+  for image in $missing; do
+    repo="$DST_PREFIX/$image"
+    case "$image" in freeswitch) context="$work/src/freeswitch" ;; *) context="$work/src/service/$image" ;; esac
+    aws ecr describe-repositories --region "$DST_REGION" --repository-names "$repo" >/dev/null 2>&1 \
+      || aws ecr create-repository --region "$DST_REGION" --repository-name "$repo" \
+           --image-tag-mutability IMMUTABLE \
+           --image-scanning-configuration scanOnPush=true \
+           --encryption-configuration encryptionType=AES256 \
+           --tags Key=owner,Value=leads-api Key=naming,Value=eoan-standard >/dev/null
+    docker buildx build --pull --platform linux/amd64 \
+      --label "org.opencontainers.image.source=${TELEPHONY_SOURCE_REPO%.git}" \
+      --label "org.opencontainers.image.revision=$(git -C "$work/src" rev-parse HEAD)" \
+      --tag "$(registry "$DST_REGION")/$repo:$TEL_TAG" --push "$context" >&2
+  done
+}
+
 args+=(--set telephony.enabled=true)
-for pair in leadService:lead-service eventPublisher:event-publisher freeswitch:freeswitch; do
-  key=${pair%%:*}; image=${pair#*:}
-  tag="${TELEPHONY_TAG:-$(chart_tag "$image")}"
-  [ -n "$tag" ] || { echo "no tag for $image in $CHART_TEL_VALUES" >&2; exit 1; }
-  build=${tag##*.}                                   # 0.2.0-develop.3 -> 3
-  [[ "$build" =~ ^[0-9]+$ ]] || { echo "cannot derive a build number from tag $tag" >&2; exit 1; }
-  d=$(ensure_image "$DST_PREFIX/$image" "$tag" "$TEL_SRC_REGION" "${TEL_SRC_PREFIX}${image}" "$build")
+TEL_TAG="${TELEPHONY_TAG:-$(chart_tag freeswitch)}"
+[ -n "$TEL_TAG" ] || { echo "no telephony tag in $CHART_TEL_VALUES" >&2; exit 1; }
+for image in lead-service event-publisher; do
+  [ "$(chart_tag "$image")" = "$(chart_tag freeswitch)" ] \
+    || { echo "the chart pins different tags for the telephony images; pin one tag for all three" >&2; exit 1; }
+done
+
+present=true
+for image in $TEL_IMAGES; do
+  [ -n "$(digest_of "$DST_REGION" "$DST_PREFIX/$image" "$TEL_TAG")" ] || present=false
+done
+if [ "$present" != true ]; then
+  build=${TEL_TAG##*.}                               # 0.1.0-develop.23 -> 23
+  legacy=false
+  if [[ "$build" =~ ^[0-9]+$ ]]; then
+    legacy=true
+    for image in $TEL_IMAGES; do
+      [ -n "$(digest_of "$TEL_SRC_REGION" "${TEL_SRC_PREFIX}${image}" "$build")" ] || legacy=false
+    done
+  fi
+  if [ "$legacy" = true ]; then
+    :   # copied below by ensure_image (old Telephony-Service push in ap-northeast-1)
+  elif [ -n "$TELEPHONY_TAG" ]; then
+    echo "TELEPHONY_TAG=${TELEPHONY_TAG} is not in ${DST_REGION} ${DST_PREFIX}/{${TEL_IMAGES// /,}}" >&2
+    exit 1
+  else
+    # The chart's pin is not built yet (e.g. the Telephony-Service job has not run): build the
+    # images from TELEPHONY_SOURCE_REF instead of failing the deploy.
+    echo "telephony: chart pin ${TEL_TAG} not in ${DST_REGION}; building from source" >&2
+    build_from_source "${TEL_TAG%%-*}"
+  fi
+fi
+
+set -- $TEL_KEYS
+for image in $TEL_IMAGES; do
+  key=$1; shift
+  d=$(ensure_image "$DST_PREFIX/$image" "$TEL_TAG" "$TEL_SRC_REGION" "${TEL_SRC_PREFIX}${image}" "${TEL_TAG##*.}")
   # Always pass tag + the digest that exists in ap-south-1 (overrides the chart's pin).
-  args+=(--set-string "telephony.${key}.image.tag=${tag}"
+  args+=(--set-string "telephony.${key}.image.tag=${TEL_TAG}"
          --set-string "telephony.${key}.image.digest=${d}")
-  echo "telephony ${image}: ${tag}@${d}"
+  echo "telephony ${image}: ${TEL_TAG}@${d}"
 done
 
 printf '%s\n' "${args[@]}" > "$out"
