@@ -60,6 +60,12 @@ pipeline {
            description: 'Optional Jenkins AWS credential (e.g. aws-credentials) for copying a telephony image missing from ap-south-1 out of ap-northeast-1; empty = this agent\'s identity, ap-south-1 only')
     string(name: 'LEADS_KUBECONFIG_CRED', defaultValue: 'oan-dev-kubeconfig',
            description: 'Jenkins secret-file credential: oan_dev deployer kubeconfig (jenkins-a2c-deployer, admin in leads via oan-helm environments/dev/values/oan-cluster-access.yaml)')
+    // Staging only. The chart reads A2C_WEBHOOK_API_KEY from api6-gateway/oan-ivr-vendor at install
+    // time, which needs `get` on that Secret (oan-helm environments/qa/values/oan-cluster-access.yaml
+    // gatewayReadSecrets, applied by a cluster admin). A secret-text credential holding the key
+    // replaces that lookup when it exists; missing = the chart's lookup, as before.
+    string(name: 'A2C_WEBHOOK_KEY_CRED', defaultValue: 'leads-staging-a2c-webhook-key',
+           description: 'Staging only: optional Jenkins secret-text credential holding the oan-ivr-vendor APISIX consumer key (A2C_WEBHOOK_API_KEY). Missing = the chart reads it from api6-gateway/oan-ivr-vendor')
     string(name: 'LEADS_VALUES_CRED', defaultValue: '',
            description: 'Optional Jenkins secret-file credential overriding helm/environments/dev/leads-api.yaml (e.g. real Elasticsearch host/credentials, telephony; template helm/leads-api/ci/deploy-values.example.yaml). Empty or missing = Git dev values; the DB password is read from frappe-common/oan-frappe-common-db')
   }
@@ -318,6 +324,18 @@ pipeline {
                 echo "values: Git dev values + credential ${valuesCred}"
               } catch (err) {
                 echo "values: credential ${valuesCred} not found; using the Git dev values and the database Secret only"
+              }
+            }
+            // The A2C webhook key on staging: from a Jenkins credential when one exists, so the
+            // deploy does not need `get` on api6-gateway/oan-ivr-vendor (see A2C_WEBHOOK_KEY_CRED).
+            def keyCred = (env.LEADS_ENV == 'staging') ? params.A2C_WEBHOOK_KEY_CRED?.trim() : ''
+            if (keyCred) {
+              try {
+                withCredentials([string(credentialsId: keyCred, variable: 'PROBE')]) { }
+                creds << string(credentialsId: keyCred, variable: 'A2C_WEBHOOK_API_KEY')
+                echo "A2C webhook key: credential ${keyCred}"
+              } catch (err) {
+                echo "A2C webhook key: credential ${keyCred} not found; the chart reads api6-gateway/oan-ivr-vendor"
               }
             }
             withCredentials(creds) {

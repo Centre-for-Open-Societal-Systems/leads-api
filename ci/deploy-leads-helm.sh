@@ -16,6 +16,9 @@
 #                        host/credentials or telephony; template helm/leads-api/ci/deploy-values.example.yaml).
 #                        Unset: the Git dev values alone; the chart reads the PostgreSQL password
 #                        from frappe-common/oan-frappe-common-db at install time.
+#    A2C_WEBHOOK_API_KEY optional (staging: Jenkins credential A2C_WEBHOOK_KEY_CRED): the A2C
+#                        webhook key, set as secrets.values.A2C_WEBHOOK_API_KEY, which wins over
+#                        the chart's secrets.valuesFrom lookup of api6-gateway/oan-ivr-vendor.
 #
 #  --wait --atomic: the build fails (and the release rolls back to the last good revision, so the
 #  running leads-api stays) unless the pods become ready.
@@ -42,6 +45,16 @@ HELM_VERSION=v3.16.4            # same as .github/workflows/helm-charts.yml
 values=(-f "$ENV_VALUES")
 [ -n "${LEADS_VALUES_FILE:-}" ] && values+=(-f "$LEADS_VALUES_FILE")
 
+tmp=""; keydir=""
+trap 'rm -rf ${tmp:+"$tmp"} ${keydir:+"$keydir"}' EXIT
+# The key goes in through a file (--set-file): never on the command line, and no YAML quoting.
+if [ -n "${A2C_WEBHOOK_API_KEY:-}" ]; then
+  keydir=$(mktemp -d); chmod 700 "$keydir"
+  printf '%s' "$A2C_WEBHOOK_API_KEY" > "$keydir/a2c-key"
+  values+=(--set-file "secrets.values.A2C_WEBHOOK_API_KEY=$keydir/a2c-key")
+  echo "A2C webhook key: from the Jenkins credential (no lookup of api6-gateway/oan-ivr-vendor)" >&2
+fi
+
 # --- helm: the agent's if present, else a pinned download verified by its sha256 ---
 HELM=helm
 if ! command -v helm >/dev/null 2>&1; then
@@ -49,7 +62,7 @@ if ! command -v helm >/dev/null 2>&1; then
   HELM="$BIN_DIR/helm"
   if [ ! -x "$HELM" ]; then
     mkdir -p "$BIN_DIR"
-    tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+    tmp=$(mktemp -d)
     archive="helm-${HELM_VERSION}-linux-amd64.tar.gz"
     curl -fsSL "https://get.helm.sh/${archive}" -o "$tmp/$archive"
     curl -fsSL "https://get.helm.sh/${archive}.sha256sum" -o "$tmp/$archive.sha256sum"
