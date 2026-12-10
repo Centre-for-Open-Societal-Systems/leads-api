@@ -12,6 +12,10 @@ config:
   # No Elasticsearch on this cluster yet: a placeholder host, so the app starts (search and
   # indexing calls fail until a real host is set here or in the Jenkins credential).
   ELASTICSEARCH_HOST: elasticsearch-pending
+  # Every new lead is forwarded to A2C on dev through its gateway route POST /v1/webhooks/leads
+  # (key-auth, consumer oan-ivr-vendor; private source addresses only, which the dev node is).
+  A2C_WEBHOOK_INITIATE_ENABLED: "true"
+  A2C_WEBHOOK_INITIATE_URL: https://a2c-service.development.oanstaging.com/v1/webhooks/leads
 
 secrets:
   values:
@@ -26,6 +30,15 @@ secrets:
     namespace: frappe-common
     name: oan-frappe-common-db
     key: password
+  # The A2C webhook key: the APISIX consumer key of oan-ivr-vendor, read at install time (the
+  # deployer may get it: oan-helm environments/dev/values/oan-cluster-access.yaml gatewayReadSecrets).
+  # The Jenkins credential LEADS_VALUES_CRED can still set secrets.values.A2C_WEBHOOK_API_KEY,
+  # which wins over this.
+  valuesFrom:
+    A2C_WEBHOOK_API_KEY:
+      namespace: api6-gateway
+      name: oan-ivr-vendor
+      key: key
 
 # Redis: the in-chart cache (chart default).
 
@@ -41,9 +54,17 @@ telephony:
       name: oan-frappe-common-db
       key: password
     generateEslPassword: true
+    # RECORDING_UPLOAD_TOKEN (FreeSWITCH -> lead-service recording uploads): the same, generated once.
+    generateRecordingUploadToken: true
   leadService:
     # lead_db on the same shared PostgreSQL (used only when the job runs with TELEPHONY).
     dbUrl: jdbc:postgresql://oan-frappe-common-db-postgresql-subchart.frappe-common.svc.cluster.local:5432/lead_db
+  # Event spool on NFS (the cluster has two default StorageClasses; nfs-csi is the one
+  # frappe-common uses), so spooled events survive a reschedule.
+  eventPublisher:
+    spool:
+      persistence:
+        storageClassName: nfs-csi
   freeswitch:
     # FreeSWITCH uses the node's network (SIP 5060 UDP/TCP, RTP UDP 16384-32768): pinned to the
     # leads node, EC2 `services-development` (i-09ad0ea954f499105, 10.0.1.131). ci/deploy-leads-helm.sh
@@ -65,6 +86,11 @@ telephony:
     - 54.169.127.128/30
     - 54.252.254.64/30
     - 177.71.206.192/30
+    # Grievance recordings wait here until lead-service has relayed them (grievanceRegistry.url
+    # is not set yet, so they are kept and retried).
+    recordings:
+      persistence:
+        storageClassName: nfs-csi
 
 # Small dev footprint, like the old release on this cluster (oan-leads-api: 40m API, 5m redis):
 # the leads node is short on CPU, and the chart defaults (2 x 250m + 100m redis) left pods

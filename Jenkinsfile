@@ -48,7 +48,11 @@ pipeline {
     booleanParam(name: 'TELEPHONY', defaultValue: true,
            description: 'Install telephony in the same release, in namespace leads (never a separate namespace)')
     string(name: 'TELEPHONY_TAG', defaultValue: '',
-           description: 'Telephony image tag in ap-south-1 eoan/leads-api/* (e.g. 0.1.0-develop.24); empty = the build pinned in the chart')
+           description: 'Telephony image tag in ap-south-1 eoan/leads-api/* (e.g. 0.2.0-develop.2); empty = the build pinned in the chart')
+    // When the chart's pinned telephony images are not in ECR yet, Resolve builds them from this
+    // Telephony-Service branch (public repository) and pushes <version>-develop.src-<sha7>.
+    string(name: 'TELEPHONY_SOURCE_REF', defaultValue: 'develop',
+           description: 'Telephony-Service branch built (and pushed as <version>-develop.src-<sha7>) when the telephony images pinned in the chart are not in ECR yet')
     // Telephony-Service pushes every build to ap-south-1 eoan/leads-api/* itself, so the images
     // are normally read there with this agent's AWS identity and no extra credential. Name an
     // AWS credential here only to copy an image that is still missing from ap-northeast-1.
@@ -265,7 +269,8 @@ pipeline {
             // Telephony images are read in ap-south-1 eoan/leads-api/* (pushed there by
             // Telephony-Service) with the identity in use above. Only when TELEPHONY_AWS_CRED names
             // a credential is it bound, under its own names, to copy a missing image from
-            // ap-northeast-1. Missing telephony images are copied, never rebuilt.
+            // ap-northeast-1. A missing chart pin with no ap-northeast-1 source is built from
+            // Telephony-Service TELEPHONY_SOURCE_REF (public) and pushed to ap-south-1.
             def telCred = params.TELEPHONY_AWS_CRED?.trim()
             if (env.TELEPHONY_ON == 'true' && telCred) {
               creds << [$class: 'AmazonWebServicesCredentialsBinding', credentialsId: telCred,
@@ -275,7 +280,8 @@ pipeline {
               // staging → QA runs the image develop built (promoted, not rebuilt), as a2c does.
               withEnv(["PROMOTE_DEVELOP=${env.STAGING_QA}",
                        "TELEPHONY=${env.TELEPHONY_ON}",
-                       "TELEPHONY_TAG=${params.TELEPHONY_TAG?.trim() ?: ''}"]) {
+                       "TELEPHONY_TAG=${params.TELEPHONY_TAG?.trim() ?: ''}",
+                       "TELEPHONY_SOURCE_REF=${params.TELEPHONY_SOURCE_REF?.trim() ?: 'develop'}"]) {
                 sh '''#!/usr/bin/env bash
                   set -euo pipefail
                   bash ci/resolve-leads-images.sh leads-images.args

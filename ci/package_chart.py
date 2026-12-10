@@ -1,4 +1,8 @@
-"""Package helm/leads-api with the images this build deployed and publish it to oan-helm, like oan_a2c_service.
+"""Package a chart of this repository and publish it to oan-helm, like oan_a2c_service and its gateway.
+
+PUBLISH_CHART picks the chart (default leads-api):
+    leads-api           helm/leads-api, with the images this build deployed (release leads-api)
+    oan-leads-gateway   apisix/k8s, the APISIX routes (release leads-gateway); it has no images to pin
 
 oan-helm repository/<channel>/ holds the Helm repositories Rancher lists (oan-staging = repository/staging/ on
 main). The Jenkins stage "Publish chart" runs this on develop and staging builds, after a successful Helm deploy
@@ -6,11 +10,11 @@ into namespace leads, so a published chart is always one that installed:
 
     package_chart.py version          prints the chart version: <N.N.N of Chart.yaml>-<channel>.<BUILD_NUMBER>,
                                       e.g. 0.1.0-develop.52 or 0.1.0-staging.7
-    package_chart.py stage            copies helm/leads-api to built-chart/src/leads-api with the images of
+    package_chart.py stage            copies the chart to built-chart/src/<chart>; leads-api gets the images of
                                       LEADS_IMAGES (the leads-images.args file the deploy used: leads-api and,
                                       when it was on, telephony, all pinned by digest) and the oan.org annotations;
                                       Jenkins then runs `helm package` on it (helm is a container there)
-    package_chart.py develop-charts   staging: prints "<version> <source commit>" of each leads-api chart in
+    package_chart.py develop-charts   staging: prints "<version> <source commit>" of each entry of the chart in
                                       repository/develop/ of oan-helm, newest first. Jenkins picks the one built
                                       from this source tree (oan.org/promoted-from).
     package_chart.py publish          adds the one archive in built-chart/ to repository/<channel>/ of oan-helm with
@@ -20,8 +24,8 @@ into namespace leads, so a published chart is always one that installed:
 Only the N.N.N part of Chart.yaml's version is used, and a published version is never replaced, so bump `version`
 there for a new release line. Images are pinned by digest only: their tags stay as the build pushed them.
 
-Environment: CHART_CHANNEL (develop|staging), BUILD_NUMBER; stage also LEADS_IMAGES, SOURCE_COMMIT, COMMIT_SUBJECT
-and, on staging, PROMOTED_FROM; publish needs GH_TOKEN with push access to oan-helm. DRY_RUN=1 publishes nothing.
+Environment: PUBLISH_CHART, CHART_CHANNEL (develop|staging), BUILD_NUMBER; stage also SOURCE_COMMIT, COMMIT_SUBJECT,
+LEADS_IMAGES (leads-api only) and, on staging, PROMOTED_FROM; publish needs GH_TOKEN with push access to oan-helm. DRY_RUN=1 publishes nothing.
 Standard library only; runs on the stock python3 (3.7+) of the Jenkins agents.
 
 Exit codes: 0 done (or already published by an earlier run of this commit), 1 failure, 3 no credential.
@@ -38,13 +42,21 @@ import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-CHART = "leads-api"
-CHART_DIR = ROOT / "helm" / CHART
+# Each chart this repository publishes: its directory, Helm release, per-environment values file, and whether the
+# packaged chart pins the deployed images (leads-images.args).
+CHARTS = {
+	"leads-api": {"dir": "helm/leads-api", "release": "leads-api", "values": "leads-api.yaml", "images": True},
+	"oan-leads-gateway": {
+		"dir": "apisix/k8s",
+		"release": "leads-gateway",
+		"values": "oan-leads-gateway.yaml",
+		"images": False,
+	},
+}
 SUBCHART = "telephony"
 OUTPUT = ROOT / "built-chart"
 CHANNELS = ("develop", "staging")
 DEPLOY_ENV = {"develop": "dev", "staging": "staging"}
-RELEASE = "leads-api"
 NAMESPACE = "leads"
 SOURCE_SLUG = "Centre-for-Open-Societal-Systems/leads-api"
 OAN_HELM_SLUG = "Centre-for-Open-Societal-Systems/oan-helm"
@@ -52,6 +64,14 @@ RAW = "https://raw.githubusercontent.com/%s/%s/%s"
 ALREADY_PUBLISHED = 4
 # Keys of leads-images.args that the packaged chart takes; anything else (telephony.enabled) keeps the chart default.
 IMAGE_KEY = re.compile(r"(?:telephony\.(leadService|eventPublisher|freeswitch)\.)?image\.(repository|tag|digest)")
+
+
+def chart(env):
+	"""(name, settings) of the chart PUBLISH_CHART names (default leads-api)."""
+	name = env.get("PUBLISH_CHART") or "leads-api"
+	if name not in CHARTS:
+		raise ValueError("PUBLISH_CHART must be one of %s, not %r" % (", ".join(sorted(CHARTS)), name))
+	return name, CHARTS[name]
 
 
 def channel(env):
@@ -63,10 +83,11 @@ def channel(env):
 
 def chart_version(env):
 	"""<N.N.N>-<develop|staging>.<BUILD_NUMBER>: the form publish_chart.py sends to repository/<channel>/."""
-	text = (CHART_DIR / "Chart.yaml").read_text(encoding="utf-8")
+	source = chart(env)[1]["dir"]
+	text = (ROOT / source / "Chart.yaml").read_text(encoding="utf-8")
 	match = re.search(r"(?m)^version:\s*['\"]?(\d+\.\d+\.\d+)", text)
 	if not match:
-		raise ValueError("no version N.N.N[-...] in %s/Chart.yaml" % CHART_DIR.relative_to(ROOT))
+		raise ValueError("no version N.N.N[-...] in %s/Chart.yaml" % source)
 	if not env.get("BUILD_NUMBER", "").isdigit():
 		raise ValueError("BUILD_NUMBER is not a number")
 	return "%s-%s.%s" % (match.group(1), channel(env), env["BUILD_NUMBER"])
@@ -123,12 +144,13 @@ def annotate(text, notes):
 
 def stage_build(env):
 	name = channel(env)
-	settings = image_settings(env["LEADS_IMAGES"])
-	chart = OUTPUT / "src" / CHART
+	chart_name, spec = chart(env)
+	settings = image_settings(env["LEADS_IMAGES"]) if spec["images"] else {}
+	staged = OUTPUT / "src" / chart_name
 	shutil.rmtree(str(OUTPUT), ignore_errors=True)
-	shutil.copytree(str(CHART_DIR), str(chart))
+	shutil.copytree(str(ROOT / spec["dir"]), str(staged))
 	for values in sorted({key[0] for key in settings}):
-		target = chart / values
+		target = staged / values
 		text = target.read_text(encoding="utf-8")
 		for (file_name, block, field), value in sorted(settings.items()):
 			if file_name == values:
@@ -138,18 +160,18 @@ def stage_build(env):
 		"oan.org/source-repository": SOURCE_SLUG,
 		"oan.org/source-commit": env["SOURCE_COMMIT"],
 		"oan.org/source-subject": env.get("COMMIT_SUBJECT", "")[:200],
-		"oan.org/release-name": RELEASE,
+		"oan.org/release-name": spec["release"],
 		"oan.org/release-namespace": NAMESPACE,
-		"oan.org/values-overlay": "helm/environments/%s/leads-api.yaml" % DEPLOY_ENV[name],
-		"oan.org/chart-source": "https://github.com/%s/tree/%s/helm/leads-api" % (SOURCE_SLUG, name),
+		"oan.org/values-overlay": "helm/environments/%s/%s" % (DEPLOY_ENV[name], spec["values"]),
+		"oan.org/chart-source": "https://github.com/%s/tree/%s/%s" % (SOURCE_SLUG, name, spec["dir"]),
 	}
 	if name == "staging":
 		if not env.get("PROMOTED_FROM"):
 			raise ValueError("staging needs PROMOTED_FROM, the develop chart of this source tree")
 		notes["oan.org/promoted-from"] = env["PROMOTED_FROM"]
-	metadata = chart / "Chart.yaml"
+	metadata = staged / "Chart.yaml"
 	metadata.write_text(annotate(metadata.read_text(encoding="utf-8"), notes), encoding="utf-8")
-	print("staged %s %s with:" % (CHART, chart_version(env)))
+	print("staged %s %s%s" % (chart_name, chart_version(env), " with:" if settings else ""))
 	for (file_name, block, field), value in sorted(settings.items()):
 		print("  %s %s.image.%s = %s" % (file_name, block, field, value))
 	return 0
@@ -165,14 +187,15 @@ def main_commit(env):
 
 
 def develop_charts(env):
-	"""(version, source commit) of every leads-api entry of repository/develop/index.yaml, newest first."""
+	"""(version, source commit) of every entry of the PUBLISH_CHART chart in repository/develop/index.yaml, newest first."""
+	name = chart(env)[0]
 	index = urllib.request.urlopen(
 		RAW % (OAN_HELM_SLUG, main_commit(env), "repository/develop/index.yaml"), timeout=60
 	).read().decode("utf-8")
 	entries, entry, inside = [], None, False
 	for line in index.splitlines():
 		if re.match(r"  [^\s-].*:$", line):
-			inside = line.strip() == CHART + ":"
+			inside = line.strip() == name + ":"
 			continue
 		if not inside:
 			continue

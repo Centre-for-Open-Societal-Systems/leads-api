@@ -5,4 +5,4 @@ type: application
 version: 0.1.0
 annotations:
   oan.org/owner: OpenAgriNet (OAN)
-  oan.org/chart-source: https://github.com/Centre-for-Open-Societal-Systems/leads-api/tree/dev/apisix/k8s
+  oan.org/chart-source: https://github.com/Centre-for-Open-Societal-Systems/leads-api/tree/develop/apisix/k8s

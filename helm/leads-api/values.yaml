@@ -135,11 +135,15 @@ secrets:
     namespace: ""
     name: ""
     key: password
+  # Optional: fill other keys of the Secret the same way, as <KEY>: {namespace, name, key}, e.g.
+  # A2C_WEBHOOK_API_KEY: {namespace: api6-gateway, name: oan-ivr-vendor, key: key}. A key set in
+  # `values` below wins. The deployer needs `get` on each named Secret.
+  valuesFrom: {}
   # Chart-managed Secret (existingSecret empty). Supply these from a secret values file,
   # never from Git. The install stops if a required key is empty:
   #   always: SPRING_DATASOURCE_USERNAME, SPRING_DATASOURCE_PASSWORD,
   #           ELASTICSEARCH_USERNAME, ELASTICSEARCH_PASSWORD
-  #   A2C_WEBHOOK_INITIATE_ENABLED=true: A2C_WEBHOOK_API_KEY, A2C_WEBHOOK_API_SECRET
+  #   A2C_WEBHOOK_INITIATE_ENABLED=true: A2C_WEBHOOK_API_KEY (the gateway key, `apikey` header)
   #   redis.auth.enabled: SPRING_REDIS_PASSWORD
   # Changing a value rolls the pods.
   values:

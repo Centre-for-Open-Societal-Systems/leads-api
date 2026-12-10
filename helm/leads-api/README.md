@@ -102,8 +102,8 @@ on `leads-api-ecr`. If that Secret is deleted, the next `helm upgrade` recreates
 
 ## Telephony (lead capture by phone)
 
-The chart bundles [Telephony-Service](https://github.com/A5HW1NRA7AN/Telephony-Service/tree/freeswitch-kubernetes)
-(branch `freeswitch-kubernetes`, build 23) as the source subchart `charts/telephony`.
+The chart bundles [Telephony-Service](https://github.com/Centre-for-Open-Societal-Systems/Telephony-Service/tree/develop)
+(branch `develop`: Lua IVR, grievance recordings, inbound ESL) as the source subchart `charts/telephony`.
 **It is off by default** (`telephony.enabled`). FreeSWITCH runs on the node's network and
 answers SIP, so enable it deliberately. Its capabilities are:
 - `SYS_NICE`, for real-time priority on media threads;
@@ -112,8 +112,10 @@ answers SIP, so enable it deliberately. Its capabilities are:
 `SYS_RAWIO` from the upstream chart is dropped.
 
 ```
-caller -> SIP trunk -> freeswitch (greeting) -> ESL -> event-publisher
+caller -> SIP trunk -> freeswitch (Lua IVR: language, service menu, recording)
+       <- inbound ESL :8021 (Service <release>-telephony-freeswitch-esl) <- event-publisher
        -> lead-service (lead_db) -> POST /leads/v1/initiate on this release's API (in-cluster)
+recordings: freeswitch spool (PVC) -> PUT lead-service /api/v1/recordings/{id} -> telephony.grievanceRegistry.url
 ```
 
 Required when enabled:
@@ -123,13 +125,19 @@ Required when enabled:
 | `telephony.freeswitch.sipTrunkCidrs` | The SIP trunk's source CIDRs. FreeSWITCH's inbound ACL (`sip_trunk`, default deny) rejects every other caller |
 | `telephony.freeswitch.nodeSelector` (required), `extIp` | The node the trunk points at, and its public IP. With host networking, ports 5060 udp/tcp must be free on that node |
 | `telephony.leadService.dbUrl` | `lead_db` on the shared PostgreSQL, `jdbc:postgresql://<host>:5432/lead_db` |
-| Secret `leads-telephony-secrets` | `DB_USER`, `DB_PASSWORD`, `ESL_PASSWORD` (optional `LEAD_REGISTRY_API_KEY_VALUE`); or `telephony.secret.create=true` with values |
+| Secret `leads-telephony-secrets` | `DB_USER`, `DB_PASSWORD`, `ESL_PASSWORD`, `RECORDING_UPLOAD_TOKEN` (optional `LEAD_REGISTRY_API_KEY_VALUE`, `GRIEVANCE_REGISTRY_API_KEY_VALUE`); or `telephony.secret.create=true` with values (`generateEslPassword` / `generateRecordingUploadToken` generate those two once) |
+
+Two PVCs, kept on uninstall: `<release>-telephony-freeswitch-recordings` (recordings waiting for
+upload) and `<release>-telephony-event-publisher-spool` (ESL events waiting for lead-service). The
+event publisher always runs one replica: each publisher subscribes to every FreeSWITCH event.
+`telephony.grievanceRegistry.url` (full URL incl. `/grievance/v1/create`) is empty by default:
+recordings then stay in the spool and are retried until it is set.
 
 `telephony.postgres.enabled=true` runs an in-chart single-replica `postgres:16-alpine` on a
 10Gi PVC instead. The PVC is kept on uninstall and has no backup, so use it only for throwaway environments.
 
-Telephony images live in ECR **ap-south-1** (`eoan/leads-api/{lead-service,event-publisher,freeswitch}:0.1.0-develop.<build>`,
-pinned by digest). lead-service posts to this release's API Service; set
+Telephony images live in ECR **ap-south-1** (`eoan/leads-api/{lead-service,event-publisher,freeswitch}:0.2.0-develop.<build>`, built by
+the Telephony-Service `develop` Jenkinsfile). lead-service posts to this release's API Service; set
 `telephony.leadRegistry.serviceName` if you use `nameOverride`/`fullnameOverride`.
 
 ```bash
