@@ -38,13 +38,17 @@ secrets:
     namespace: frappe-common
     name: oan-frappe-common-db-app-leads-db
     key: password
-  # The A2C webhook key: the APISIX consumer key of oan-ivr-vendor, read at install time (the
-  # deployer may get it: oan-helm environments/qa/values/oan-cluster-access.yaml gatewayReadSecrets),
-  # so a key rotation there reaches leads-api on its next deploy and no one keeps a copy.
+  # The A2C webhook key: the APISIX consumer key of oan-ivr-vendor (api6-gateway), read at install
+  # time from a copy in namespace leads. The QA deployer has no `get` in api6-gateway (oan-cluster-access
+  # gatewayReadSecrets is not applied on QA), but is admin in leads. A cluster admin makes the copy once:
+  #   kubectl -n leads create secret generic leads-a2c-webhook-key \
+  #     --from-literal=key="$(kubectl -n api6-gateway get secret oan-ivr-vendor -o jsonpath='{.data.key}' | base64 -d)"
+  # If oan-ivr-vendor is rotated, refresh the copy the same way and redeploy. Once gatewayReadSecrets
+  # is applied on QA, point this back at api6-gateway/oan-ivr-vendor and delete the copy.
   valuesFrom:
     A2C_WEBHOOK_API_KEY:
-      namespace: api6-gateway
-      name: oan-ivr-vendor
+      namespace: leads
+      name: leads-a2c-webhook-key
       key: key
 
 # No pull secret on QA: the node pulls from ECR with its IAM role (kubelet
