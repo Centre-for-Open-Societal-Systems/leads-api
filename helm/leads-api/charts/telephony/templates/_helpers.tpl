@@ -98,6 +98,16 @@ pods' checksum annotations. */}}
 {{- end -}}
 {{- $_ := set $v "DB_PASSWORD" (b64dec $raw) -}}
 {{- end -}}
+{{- range $name, $ref := (.Values.secret.valuesFrom | default dict) -}}
+{{- if not (get $v $name) -}}
+{{- $src := lookup "v1" "Secret" ($ref.namespace | default $.Release.Namespace) $ref.name -}}
+{{- $raw := dig "data" ($ref.key | default "key") "" $src -}}
+{{- if not $raw -}}
+{{- fail (printf "telephony.secret.valuesFrom.%s: cannot read key %q of Secret %s/%s (missing, or the deployer has no get on it)" $name ($ref.key | default "key") ($ref.namespace | default $.Release.Namespace) $ref.name) -}}
+{{- end -}}
+{{- $_ := set $v $name (b64dec $raw) -}}
+{{- end -}}
+{{- end -}}
 {{- $own := lookup "v1" "Secret" .Release.Namespace .Values.secret.name -}}
 {{- range $key, $on := dict "ESL_PASSWORD" .Values.secret.generateEslPassword "RECORDING_UPLOAD_TOKEN" .Values.secret.generateRecordingUploadToken -}}
 {{- if and $on (not (get $v $key)) -}}

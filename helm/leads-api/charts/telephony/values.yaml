@@ -36,6 +36,11 @@ secret:
     namespace: ""
     name: ""
     key: password
+  # With create: true, optional: any other key copied the same way at install time, as
+  # {KEY: {namespace, name, key}}, e.g. GRIEVANCE_REGISTRY_API_KEY_VALUE from the Secret that
+  # holds the gateway consumer key (like the parent's secrets.valuesFrom.A2C_WEBHOOK_API_KEY).
+  # A value given in `values` wins. Helm `lookup`: the deployer needs `get` on each Secret.
+  valuesFrom: {}
   # With create: true and no ESL_PASSWORD in `values`: generate one on first install and
   # keep it on upgrades (read back from this Secret). Only FreeSWITCH and the event
   # publisher in this release use it.
@@ -56,7 +61,10 @@ leadRegistry:
   apiKeyHeader: ""
 
 # Where lead-service relays grievance recordings (multipart, the WAV as `file`, 10 MB cap):
-# the full URL including /grievance/v1/create. Empty: recordings are kept in the FreeSWITCH
+# the full URL including /grievance/v1/create, or the OAN Grievance Service IVR webhook
+# https://<grievance gateway host>/v1/webhooks/ivr/grievances (apiKeyHeader: apikey, the
+# oan-ivr-vendor consumer key in GRIEVANCE_REGISTRY_API_KEY_VALUE, e.g. via
+# secret.valuesFrom). Needs lead-service with external_ref_id support. Empty: recordings are kept in the FreeSWITCH
 # spool (freeswitch.recordings) and retried until it is set; JSON leads are not affected.
 grievanceRegistry:
   url: ""
