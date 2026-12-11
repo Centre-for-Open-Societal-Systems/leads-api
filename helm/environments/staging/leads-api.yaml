@@ -79,6 +79,20 @@ telephony:
     generateEslPassword: true
     # RECORDING_UPLOAD_TOKEN (FreeSWITCH -> lead-service recording uploads): the same, generated once.
     generateRecordingUploadToken: true
+    # The grievance gateway key: the same oan-ivr-vendor consumer key A2C uses (the grievance
+    # route whitelists that consumer too), read from the same copy in namespace leads as
+    # secrets.valuesFrom.A2C_WEBHOOK_API_KEY above, so one rotation covers both.
+    valuesFrom:
+      GRIEVANCE_REGISTRY_API_KEY_VALUE:
+        namespace: leads
+        name: leads-a2c-webhook-key
+        key: key
+  # Recorded grievances (IVR digit 2) go to the OAN Grievance Service on QA through its gateway
+  # route POST /v1/webhooks/ivr/grievances (key-auth `apikey`, consumer oan-ivr-vendor; APISIX
+  # adds the Frappe credential), the same pattern as the A2C webhook above.
+  grievanceRegistry:
+    url: https://grievance-service.qa.oanstaging.com/v1/webhooks/ivr/grievances
+    apiKeyHeader: apikey
   leadService:
     # lead_db and its owner lead_service (LOGIN only) are created by frappe-common appDatabases.
     dbUrl: jdbc:postgresql://oan-frappe-common-db-postgresql-subchart.frappe-common.svc.cluster.local:5432/lead_db
@@ -107,8 +121,8 @@ telephony:
     - 54.169.127.128/30
     - 54.252.254.64/30
     - 177.71.206.192/30
-    # Grievance recordings wait here until lead-service has relayed them (grievanceRegistry.url
-    # is not set yet, so they are kept and retried).
+    # Grievance recordings wait here until lead-service has relayed them to grievanceRegistry.url;
+    # failed deliveries are kept and retried.
     recordings:
       persistence:
         storageClassName: nfs-csi
