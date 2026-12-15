@@ -22,6 +22,21 @@ config:
   # (key-auth, consumer oan-ivr-vendor; private source addresses only, which the QA node is).
   A2C_WEBHOOK_INITIATE_ENABLED: "true"
   A2C_WEBHOOK_INITIATE_URL: https://a2c-service.qa.oanstaging.com/v1/webhooks/leads
+  # Grievances created here (POST /grievance/v1/create, which lead-service now calls, see
+  # telephony.grievanceRegistry) are forwarded to the OAN Grievance Service on QA through its
+  # gateway route (key-auth `apikey`, consumer oan-ivr-vendor). Without this, leads-api uses its
+  # built-in default, the development grievance host.
+  GRIEVANCE_WEBHOOK_URL: https://grievance-service.qa.oanstaging.com/v1/webhooks/ivr/grievances
+  # Grievance create also writes to Elasticsearch before replying, and ELASTICSEARCH_HOST above is a
+  # placeholder on QA. Leads still reach A2C, so an Elasticsearch failure may not be fatal for
+  # grievances either, but that is untested: test a create on QA before relying on it.
+  #
+  # TODO before merge: recording storage. leads-api saves each recording to S3 before replying.
+  # The default is bucket oan-grievance-audio-dev in us-west-1 via the node's IAM role (auth-type
+  # IAM). Set the QA bucket here and grant the QA node role read and write on it. Otherwise every
+  # create fails and lead-service keeps retrying.
+  # SUNBIRD_STORAGE_CONTAINER: <qa bucket>
+  # SUNBIRD_STORAGE_REGION: <qa bucket region>
 
 secrets:
   values:
@@ -47,6 +62,12 @@ secrets:
   # is applied on QA, point this back at api6-gateway/oan-ivr-vendor and delete the copy.
   valuesFrom:
     A2C_WEBHOOK_API_KEY:
+      namespace: leads
+      name: leads-a2c-webhook-key
+      key: key
+    # The grievance gateway key for config.GRIEVANCE_WEBHOOK_URL: the same oan-ivr-vendor consumer
+    # key (the grievance route whitelists it too), from the same copy, so one rotation covers both.
+    GRIEVANCE_WEBHOOK_GATEWAY_KEY:
       namespace: leads
       name: leads-a2c-webhook-key
       key: key
@@ -79,20 +100,12 @@ telephony:
     generateEslPassword: true
     # RECORDING_UPLOAD_TOKEN (FreeSWITCH -> lead-service recording uploads): the same, generated once.
     generateRecordingUploadToken: true
-    # The grievance gateway key: the same oan-ivr-vendor consumer key A2C uses (the grievance
-    # route whitelists that consumer too), read from the same copy in namespace leads as
-    # secrets.valuesFrom.A2C_WEBHOOK_API_KEY above, so one rotation covers both.
-    valuesFrom:
-      GRIEVANCE_REGISTRY_API_KEY_VALUE:
-        namespace: leads
-        name: leads-a2c-webhook-key
-        key: key
-  # Recorded grievances (IVR digit 2) go to the OAN Grievance Service on QA through its gateway
-  # route POST /v1/webhooks/ivr/grievances (key-auth `apikey`, consumer oan-ivr-vendor; APISIX
-  # adds the Frappe credential), the same pattern as the A2C webhook above.
+  # Recorded grievances (IVR digit 2) go to leads-api in-cluster (POST /grievance/v1/create), which
+  # stores the recording and forwards the grievance to the OAN Grievance Service on QA
+  # (config.GRIEVANCE_WEBHOOK_URL above). leads-api has no inbound auth, so no key header here; the
+  # gateway key is sent by leads-api (secrets.valuesFrom.GRIEVANCE_WEBHOOK_GATEWAY_KEY).
   grievanceRegistry:
-    url: https://grievance-service.qa.oanstaging.com/v1/webhooks/ivr/grievances
-    apiKeyHeader: apikey
+    url: http://leads-api.leads.svc.cluster.local/grievance/v1/create
   leadService:
     # lead_db and its owner lead_service (LOGIN only) are created by frappe-common appDatabases.
     dbUrl: jdbc:postgresql://oan-frappe-common-db-postgresql-subchart.frappe-common.svc.cluster.local:5432/lead_db
