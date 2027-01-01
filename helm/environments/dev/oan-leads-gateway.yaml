@@ -13,6 +13,15 @@ global:
 hosts:
   - leads-api.{{ .Values.global.baseDomain }}
 
+# Shared ApisixConsumer owned by oan-helm (charts/oan-apisix-gateway).
+# Secret oan-ecom-ivr (key `key`) must exist in api6-gateway before Mesay calls these routes.
+sharedConsumerNamespace: api6-gateway
+consumerName: oan-ecom-ivr
+
+# Optional source IP allow-list (CIDRs). Empty: off by default.
+# Add CIDRs only if Mesay supplies fixed egress IPs.
+ipAllowlist: []
+
 # No `tls`: in dev APISIX terminates TLS for every *.development.oanstaging.com host with one
 # wildcard (oan-helm environments/dev/manifests/apisix-edge.yaml).
 
@@ -20,11 +29,18 @@ web:
   serviceName: leads-api
   port: 80
 
-# 5 requests per minute per client IP, as the Kong rule on prod.
+# Per-consumer rate limit (keyed on $consumer_name).
 initiate:
   rateLimit:
-    count: 5
+    count: 60
     timeWindow: 60
+
+# Grievance route with audio upload support (12 MiB covers 10 MB mp3/wav + multipart overhead).
+grievance:
+  rateLimit:
+    count: 60
+    timeWindow: 60
+  maxBodySize: 12582912
 
 # Set when a browser form posts to initiate directly.
 corsOriginRegexes: []
