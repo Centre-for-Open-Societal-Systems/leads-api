@@ -1,8 +1,8 @@
 apiVersion: v2
 name: oan-leads-gateway
-description: APISIX Ingress Controller routes for the Leads API; exposes only POST /leads/v1/initiate, rate-limited per client IP
+description: APISIX Ingress Controller routes for the Leads API; exposes HTTPS-only POST /leads/v1/initiate and POST /grievance/v1/create with key-auth, consumer restriction, optional IP allow-list, and per-consumer rate limits
 type: application
-version: 0.1.0
+version: 0.2.0
 annotations:
   oan.org/owner: OpenAgriNet (OAN)
   oan.org/chart-source: https://github.com/Centre-for-Open-Societal-Systems/leads-api/tree/develop/apisix/k8s

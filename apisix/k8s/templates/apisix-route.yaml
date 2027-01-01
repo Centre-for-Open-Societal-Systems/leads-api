@@ -1,10 +1,13 @@
-# Leads API public route. Only POST /leads/v1/initiate is exposed; every other path
-# (search, read, create, update, delete, qualify, process, Swagger) stays in-cluster.
+# Leads API public routes. Only POST /leads/v1/initiate and POST /grievance/v1/create are
+# exposed, HTTPS-only, authenticated with APISIX key-auth (header `apikey`) and restricted
+# to the configured consumer; every other path stays in-cluster.
 {{- $hosts := .Values.hosts }}
 {{- if not $hosts }}
 {{- fail "hosts is required: without it the route would match any host on the shared gateway" }}
 {{- end }}
-{{- $rl := .Values.initiate.rateLimit }}
+{{- $consumer := printf "%s_%s" (required "sharedConsumerNamespace is required" .Values.sharedConsumerNamespace) (required "consumerName is required" .Values.consumerName) }}
+{{- $initRl := .Values.initiate.rateLimit }}
+{{- $grvRl := .Values.grievance.rateLimit }}
 apiVersion: apisix.apache.org/v2
 kind: ApisixRoute
 metadata:
@@ -27,6 +30,13 @@ spec:
 {{- if .Values.corsOriginRegexes }}
       - OPTIONS
 {{- end }}
+      # HTTPS only: plain HTTP falls through to the gateway edge redirect and never hits the backend.
+      exprs:
+      - subject:
+          scope: Variable
+          name: scheme
+        op: Equal
+        value: https
     plugins:
 {{- if .Values.corsOriginRegexes }}
     - name: cors
@@ -38,27 +48,121 @@ spec:
         - {{ printf "^(?:%s)$" . | quote }}
 {{- end }}
         allow_methods: POST,OPTIONS
-        allow_headers: Content-Type,X-Request-Id
+        allow_headers: Content-Type,X-Request-Id,apikey
         max_age: 3600
+{{- end }}
+    - name: key-auth
+      enable: true
+      config:
+        header: apikey
+        hide_credentials: true
+    - name: consumer-restriction
+      enable: true
+      config:
+        type: consumer_name
+        whitelist:
+        - {{ $consumer | quote }}
+{{- if .Values.ipAllowlist }}
+    - name: ip-restriction
+      enable: true
+      config:
+        whitelist:
+{{- range .Values.ipAllowlist }}
+        - {{ . | quote }}
+{{- end }}
 {{- end }}
     - name: client-control
       enable: true
       config:
-        max_body_size: {{ .Values.initiate.maxBodySize }}
+        max_body_size: {{ .Values.initiate.maxBodySize | int64 }}
     - name: limit-count
       enable: true
       config:
         rules:
-        - count: {{ $rl.count }}
-          time_window: {{ $rl.timeWindow }}
-          key: $remote_addr:leads-initiate
+        - count: {{ $initRl.count }}
+          time_window: {{ $initRl.timeWindow }}
+          key: $consumer_name:leads-initiate
         rejected_code: 429
         show_limit_quota_header: true
         policy: redis
         redis_host: {{ required "redis.host is required" .Values.redis.host | quote }}
         redis_port: {{ .Values.redis.port }}
-        # The limit is the endpoint's only protection: refuse rather than pass unlimited
-        # traffic when Redis is unreachable.
+        # Refuse rather than pass unlimited traffic when Redis is unreachable.
+        allow_degradation: false
+    backends:
+    - serviceName: {{ required "web.serviceName is required" .Values.web.serviceName | quote }}
+      servicePort: {{ .Values.web.port }}
+  - name: grievance-create
+    match:
+      hosts:
+{{- range $hosts }}
+      - {{ tpl . $ | quote }}
+{{- end }}
+      paths:
+      - /grievance/v1/create
+      methods:
+      - POST
+{{- if .Values.corsOriginRegexes }}
+      - OPTIONS
+{{- end }}
+      # HTTPS only: plain HTTP falls through to the gateway edge redirect and never hits the backend.
+      exprs:
+      - subject:
+          scope: Variable
+          name: scheme
+        op: Equal
+        value: https
+    plugins:
+{{- if .Values.corsOriginRegexes }}
+    - name: cors
+      enable: true
+      config:
+        allow_origins: https://cors-by-regex-only.invalid
+        allow_origins_by_regex:
+{{- range .Values.corsOriginRegexes }}
+        - {{ printf "^(?:%s)$" . | quote }}
+{{- end }}
+        allow_methods: POST,OPTIONS
+        allow_headers: Content-Type,X-Request-Id,apikey
+        max_age: 3600
+{{- end }}
+    - name: key-auth
+      enable: true
+      config:
+        header: apikey
+        hide_credentials: true
+    - name: consumer-restriction
+      enable: true
+      config:
+        type: consumer_name
+        whitelist:
+        - {{ $consumer | quote }}
+{{- if .Values.ipAllowlist }}
+    - name: ip-restriction
+      enable: true
+      config:
+        whitelist:
+{{- range .Values.ipAllowlist }}
+        - {{ . | quote }}
+{{- end }}
+{{- end }}
+    - name: client-control
+      enable: true
+      config:
+        max_body_size: {{ .Values.grievance.maxBodySize | int64 }}
+    - name: limit-count
+      enable: true
+      config:
+        rules:
+        - count: {{ $grvRl.count }}
+          time_window: {{ $grvRl.timeWindow }}
+          key: $consumer_name:grievance-create
+        rejected_code: 429
+        show_limit_quota_header: true
+        policy: redis
+        redis_host: {{ required "redis.host is required" .Values.redis.host | quote }}
+        redis_port: {{ .Values.redis.port }}
+        # Refuse rather than pass unlimited traffic when Redis is unreachable.
         allow_degradation: false
     backends:
     - serviceName: {{ required "web.serviceName is required" .Values.web.serviceName | quote }}
