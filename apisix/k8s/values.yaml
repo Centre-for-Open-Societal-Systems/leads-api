@@ -7,6 +7,17 @@ ingressClassName: apisix
 # host on the shared gateway.
 hosts: []
 
+# Namespace where the APISIX release owns shared ApisixConsumers (oan-helm
+# charts/oan-apisix-gateway). The routes whitelist <sharedConsumerNamespace>_<consumerName>.
+sharedConsumerNamespace: api6-gateway
+# ApisixConsumer allowed to call the public routes (Mesay/eCom 8028 IVR).
+# Its Secret (oan-ecom-ivr, key `key`) is created outside Git in sharedConsumerNamespace.
+consumerName: oan-ecom-ivr
+
+# Optional source IP allow-list (CIDRs). Empty: ip-restriction is omitted (off by default).
+# Populate only if Mesay supplies fixed egress IPs.
+ipAllowlist: []
+
 # The leads-api Service of the helm/leads-api release (in this namespace).
 web:
   serviceName: leads-api
@@ -16,14 +27,25 @@ web:
     send: 20s
     read: 20s
 
-# POST /leads/v1/initiate is the only public path. The Leads API has no inbound auth, so this
-# per-client-IP limit is the endpoint's protection (the old Kong rule: 5 per minute per IP).
+# POST /leads/v1/initiate (credit leads and callbacks).
+# Protected by HTTPS-only matching, key-auth (header `apikey`), consumer-restriction,
+# optional ip-restriction, and per-consumer rate limiting.
 initiate:
   rateLimit:
-    count: 5
+    count: 60
     timeWindow: 60
-  # Request body limit in bytes.
+  # Request body limit in bytes (64 KiB).
   maxBodySize: 65536
+
+# POST /grievance/v1/create (grievance submission with optional mp3/wav audio up to 10 MB).
+# Protected by HTTPS-only matching, key-auth (header `apikey`), consumer-restriction,
+# optional ip-restriction, and per-consumer rate limiting.
+grievance:
+  rateLimit:
+    count: 60
+    timeWindow: 60
+  # Request body limit in bytes (12 MiB: covers 10 MB audio plus multipart/form-data overhead).
+  maxBodySize: 12582912
 
 # Limit-count counters, shared by all gateway replicas: the Redis of the APISIX release
 # (environments/dev/values/gateway-common.yaml in oan-helm). Required.
@@ -31,7 +53,7 @@ redis:
   host: ""
   port: 6379
 
-# Browser origins allowed to call initiate (regexes, anchored). Empty: no CORS plugin.
+# Browser origins allowed to call the routes (regexes, anchored). Empty: no CORS plugin.
 corsOriginRegexes: []
 
 # APISIX terminates TLS for `hosts` with this Secret (tls.crt, tls.key) in the release
